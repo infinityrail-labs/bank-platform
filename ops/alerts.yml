@@ -1,0 +1,79 @@
+# What should wake someone up, and what can wait. Each alert says what to do first (docs/RUNBOOK.md).
+groups:
+  - name: bank-critical
+    rules:
+      - alert: LedgerIntegrityFailed
+        expr: bank_chain_valid == 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "The ledger failed its integrity check"
+          action: "Treat as a security incident. RUNBOOK: Ledger integrity failure. Do not restart repeatedly."
+      - alert: BankDown
+        expr: up{job="bank"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The bank backend is not answering"
+          action: "Check the app container and the database. /ready shows which."
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(bank_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(bank_http_requests_total[5m])), 1) > 0.02
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 2% of requests are failing with a server error"
+          action: "Look at the JSON logs for level=ERROR, correlate with request_id."
+      - alert: ReviewQueueLarge
+        expr: bank_review_items_open > 10
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 10 items are waiting for a person"
+          action: "GET /admin/review or the Review tab of the operator console."
+
+  - name: bank-attention
+    rules:
+      - alert: ItemsWaitingForAPerson
+        expr: bank_review_items_open > 0
+        for: 4h
+        labels: { severity: warning }
+        annotations:
+          summary: "Something has needed a person's decision for 4 hours"
+          action: "Operator console, Review tab."
+      - alert: PayoutsInReview
+        expr: bank_payouts_review > 0
+        for: 2h
+        labels: { severity: warning }
+        annotations:
+          summary: "A payout has had no clear answer from the bank for 2 hours (money is held)"
+          action: "Ask the bank whether it was sent, then resolve it (confirm_settled or mark_failed)."
+      - alert: PayoutReviewEvents
+        expr: increase(bank_events_total{event="payout_review"}[1h]) > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "A payout just went to review: the bank may be having trouble"
+          action: "Check the bank's status page and GET /admin/rails (circuit_open)."
+      - alert: WebhooksGivingUp
+        expr: bank_webhooks_failed > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Webhook deliveries to a client were abandoned after 12 tries"
+          action: "Tell the client; they can read the events from GET /v1/events."
+      - alert: WebhookBacklog
+        expr: bank_webhooks_pending > 500
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Many webhooks are queued: a client endpoint is down or the sender is stuck"
+          action: "Check worker logs and the clients' endpoints."
+      - alert: ReceivablesOwed
+        expr: bank_receivables_open_minor > 0
+        for: 24h
+        labels: { severity: warning }
+        annotations:
+          summary: "Customers have owed the bank money for a day"
+          action: "Operator console, Owed tab: collect or write off."

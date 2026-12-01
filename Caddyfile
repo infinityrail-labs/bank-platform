@@ -1,0 +1,18 @@
+# TLS front door. Caddy gets and renews a real certificate automatically.
+# .env must set DOMAIN (a name pointing at this server); ports 80 and 443 must be reachable.
+# ADMIN_ALLOWED_CIDRS = who may reach the admin endpoints, e.g. "203.0.113.0/24 10.8.0.0/16"
+# (your office or VPN). Everyone else gets a plain 404, as if those endpoints did not exist.
+{$DOMAIN} {
+	encode zstd gzip
+
+	@admin_blocked {
+		path /admin/* /dashboard /metrics /chain /chain/verify /rates/*
+		not remote_ip {$ADMIN_ALLOWED_CIDRS}
+	}
+	respond @admin_blocked 404
+
+	reverse_proxy app:8080 {
+		# Replace anything the client sent: the app trusts the last entry (see TRUST_PROXY).
+		header_up X-Forwarded-For {remote_host}
+	}
+}

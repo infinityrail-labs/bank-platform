@@ -1,0 +1,15 @@
+# Where alerts go. Put the receiving URL (Slack/Teams/PagerDuty-compatible webhook) in ./secrets/alert_webhook_url.
+route:
+  receiver: team
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: team
+      repeat_interval: 1h
+receivers:
+  - name: team
+    webhook_configs:
+      - url_file: /run/secrets/alert_webhook_url
+        send_resolved: true

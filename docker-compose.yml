@@ -1,0 +1,151 @@
+# Run:   scripts/gen-secrets.sh && cp .env.example .env && docker compose up -d --build
+# Layout: Internet -> Caddy (TLS, admin allow-list) -> app -> PostgreSQL. Only Caddy is exposed.
+# Optional monitoring and backups:   docker compose --profile ops up -d
+#   Grafana on 127.0.0.1:3000 (user admin, password in ./secrets/grafana_password), Prometheus on 127.0.0.1:9090.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: bank
+      POSTGRES_DB: bank
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - bank_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bank -d bank"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    # Not published: only the app can reach the database.
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BIND: 0.0.0.0
+      LOG_FORMAT: json
+      TRUST_PROXY: "true"
+      DATABASE_URL_FILE: /run/secrets/database_url
+      ADMIN_TOKEN_FILE: /run/secrets/admin_token
+      CONFIRMATION_SECRET_FILE: /run/secrets/confirmation_secret
+      PLATFORM_MASTER_KEY_FILE: /run/secrets/platform_master_key
+      RAZORPAY_KEY_ID_FILE: /run/secrets/razorpay_key_id
+      RAZORPAY_KEY_SECRET_FILE: /run/secrets/razorpay_key_secret
+      RAZORPAY_WEBHOOK_SECRET_FILE: /run/secrets/razorpay_webhook_secret
+      UPI_VPA: ${UPI_VPA:-}
+      UPI_NAME: ${UPI_NAME:-Merchant}
+      AUTO_RECOVERY: ${AUTO_RECOVERY:-false}
+    secrets: [database_url, admin_token, confirmation_secret, platform_master_key, razorpay_key_id, razorpay_key_secret, razorpay_webhook_secret]
+    healthcheck:
+      test: ["CMD", "bank_backend", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  backup:
+    profiles: [ops]
+    build:
+      context: .
+      target: backup
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      BACKUP_INTERVAL_SECS: ${BACKUP_INTERVAL_SECS:-3600}
+      OFFSITE_COMMAND: ${OFFSITE_COMMAND:-}
+    entrypoint: ["/bin/sh", "-c", "export DATABASE_URL=$$(cat /run/secrets/database_url) ADMIN_DATABASE_URL=$$(cat /run/secrets/admin_database_url); exec /scripts/backup_loop.sh"]
+    secrets: [database_url, admin_database_url]
+    volumes:
+      - backups:/backups
+    healthcheck:
+      test: ["CMD", "/scripts/backup_health.sh"]
+      interval: 5m
+      start_period: 10m
+    restart: unless-stopped
+
+  prometheus:
+    profiles: [ops]
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    secrets: [admin_token]
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on: [app]
+    restart: unless-stopped
+
+  alertmanager:
+    profiles: [ops]
+    image: prom/alertmanager:v0.27.0
+    volumes:
+      - ./ops/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    secrets: [alert_webhook_url]
+    restart: unless-stopped
+
+  grafana:
+    profiles: [ops]
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets: [grafana_password]
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ADMIN_ALLOWED_CIDRS: ${ADMIN_ALLOWED_CIDRS:?set ADMIN_ALLOWED_CIDRS in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    restart: unless-stopped
+
+secrets:
+  admin_database_url:
+    file: ./secrets/admin_database_url
+  alert_webhook_url:
+    file: ./secrets/alert_webhook_url
+  grafana_password:
+    file: ./secrets/grafana_password
+  db_password:
+    file: ./secrets/db_password
+  database_url:
+    file: ./secrets/database_url
+  admin_token:
+    file: ./secrets/admin_token
+  confirmation_secret:
+    file: ./secrets/confirmation_secret
+  platform_master_key:
+    file: ./secrets/platform_master_key
+  razorpay_key_id:
+    file: ./secrets/razorpay_key_id
+  razorpay_key_secret:
+    file: ./secrets/razorpay_key_secret
+  razorpay_webhook_secret:
+    file: ./secrets/razorpay_webhook_secret
+
+volumes:
+  bank_data:
+  caddy_data:
+  backups:
+  prometheus_data:
+  grafana_data:

@@ -1,0 +1,532 @@
+openapi: 3.0.3
+info:
+  title: Bank platform API
+  version: 1.0.0
+  description: |
+    Banking building blocks for client companies: customers, accounts, transfers, payouts and
+    collections over UPI / IMPS / NEFT / RTGS, and signed webhooks.
+
+    **Test and live.** A `bk_test_...` key works in a sandbox with fake money and a simulated bank.
+    A `bk_live_...` key is real and only works once a partner-bank connection is configured.
+    The two modes never see each other's data.
+
+    **Money** is always an integer in the currency's smallest unit (paise for INR): `50000` = INR 500.00.
+
+    **Safe retries.** `POST /v1/payouts` and `POST /v1/collections` need an `Idempotency-Key` header.
+    Repeat a request with the same key and the same body and you get the original result, never a second payment.
+    The same key with a different body is `409`.
+
+    **Webhooks.** We POST events to your URL with `X-Bank-Signature: t=<unix>,v1=<hex>` where `v1` is the
+    HMAC-SHA256 (hex) of `"<t>.<raw body>"` with your webhook secret (`GET /v1/webhook-secret`).
+    Reject signatures older than 5 minutes. Answer with any 2xx; otherwise we retry for about two days.
+    Missed events can be read with `GET /v1/events`.
+
+    **Account controls.** Accounts can be frozen (money can still come in, nothing goes out), limited per payment
+    and per 24 hours, and closed. Customers have a KYC status; customers who are not `verified` may be held to a
+    lower daily cap set for you by the operator.
+
+    **Fees and limits** are set per client by the operator. `GET /v1/fees/quote` tells you what a payment will cost
+    before you send it; `GET /v1/billing` is your statement.
+
+    **Errors** are `{"error": "message"}` with a matching HTTP status. 403 means a frozen account or a KYC rule,
+    422 a limit or not enough money, 503 that no bank connection can serve the payment right now (nothing moved).
+servers:
+  - url: https://api.example.com
+security:
+  - apiKey: []
+tags:
+  - name: Customers
+  - name: Accounts
+  - name: Payouts
+  - name: Collections
+  - name: Controls
+  - name: Fees
+  - name: Events
+  - name: Sandbox
+paths:
+  /v1/me:
+    get:
+      summary: Which key am I using?
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/webhook-secret:
+    get:
+      summary: The secret that signs the webhooks we send you
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { secret: { type: string } } } } } }
+  /v1/customers:
+    post:
+      tags: [Customers]
+      summary: Create a customer (safe to repeat with the same external_ref)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewCustomer" } } }
+      responses:
+        "201": { description: The customer, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [Customers]
+      summary: Find a customer by your own reference, or list your customers (newest first)
+      parameters:
+        - { name: external_ref, in: query, description: "Given: returns that one customer (404 if none). Omitted: returns a list.", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: "List only: the smallest created_at you already have", schema: { type: integer } }
+      responses:
+        "200":
+          description: One customer, or an array of customers
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/Customer" }
+                  - { type: array, items: { $ref: "#/components/schemas/Customer" } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/customers/{id}:
+    get:
+      tags: [Customers]
+      summary: Get a customer
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: The customer, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/customers/{id}/accounts:
+    post:
+      tags: [Accounts]
+      summary: Open an account for a customer
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewAccount" } } }
+      responses:
+        "201": { description: The account, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [Accounts]
+      summary: A customer's accounts
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: Accounts, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Account" } } } } }
+  /v1/accounts/{id}:
+    get:
+      tags: [Accounts]
+      summary: Get an account and its balance
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: The account, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/accounts/{id}/transactions:
+    get:
+      tags: [Accounts]
+      summary: Statement, newest first
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: Pass the previous page's next_before, schema: { type: integer } }
+      responses:
+        "200": { description: A page, content: { application/json: { schema: { $ref: "#/components/schemas/StatementPage" } } } }
+  /v1/transfers:
+    post:
+      tags: [Accounts]
+      summary: Move money between two of YOUR accounts (never across clients)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewTransfer" } } }
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 128 } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/TransferReceipt" } } } }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/payouts:
+    post:
+      tags: [Payouts]
+      summary: Send money out over UPI, IMPS, NEFT or RTGS
+      description: |
+        The money leaves the account at once and is returned if the bank refuses. Status:
+        `settled` (done), `processing` (the bank has it), `failed` (refused, money returned),
+        `review` (no clear answer from the bank, money held while a person decides).
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewPayout" } } }
+      responses:
+        "201": { description: The payout, content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { description: Same Idempotency-Key with a different request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Not enough money, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: No live bank connection for this rail, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    get:
+      tags: [Payouts]
+      summary: Recent payouts
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 200, default: 50 } }
+      responses:
+        "200": { description: Payouts, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Payout" } } } } }
+  /v1/payouts/{id}:
+    get:
+      tags: [Payouts]
+      summary: Get a payout
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: The payout, content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/collections:
+    post:
+      tags: [Collections]
+      summary: Ask a payer (by UPI address) to pay into an account
+      description: The account is credited only when the payer approves. Requests expire after 30 minutes.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewCollection" } } }
+      responses:
+        "201": { description: The collection, content: { application/json: { schema: { $ref: "#/components/schemas/Collection" } } } }
+    get:
+      tags: [Collections]
+      summary: Recent collections
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 200, default: 50 } }
+      responses:
+        "200": { description: Collections, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Collection" } } } } }
+  /v1/collections/{id}:
+    get:
+      tags: [Collections]
+      summary: Get a collection
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: The collection, content: { application/json: { schema: { $ref: "#/components/schemas/Collection" } } } }
+  /v1/events:
+    get:
+      tags: [Events]
+      summary: Everything that happened, newest first (to catch up after downtime)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: Pass the smallest seq you have, schema: { type: integer } }
+      responses:
+        "200": { description: Events, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Event" } } } } }
+  /v1/customers/{id}/kyc:
+    post:
+      tags: [Controls]
+      summary: Record a customer's KYC status (you run the KYC; we enforce what the status allows)
+      description: "`rejected` freezes all of the customer's accounts."
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [unverified, pending, verified, rejected] } } } } }
+      responses:
+        "200": { description: The customer, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+  /v1/accounts:
+    get:
+      tags: [Accounts]
+      summary: All your accounts, newest first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, maximum: 200, default: 50 } }
+        - { name: before, in: query, description: The smallest created_at you already have, schema: { type: integer } }
+      responses:
+        "200": { description: Accounts, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Account" } } } } }
+  /v1/accounts/{id}/freeze:
+    post:
+      tags: [Controls]
+      summary: Freeze an account. Money can still come in, nothing can go out
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } }
+      responses:
+        "200": { description: The account, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+  /v1/accounts/{id}/unfreeze:
+    post:
+      tags: [Controls]
+      summary: "Unfreeze an account (not one the operator froze: that is 403)"
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: The account, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/accounts/{id}/limits:
+    put:
+      tags: [Controls]
+      summary: Limit what can leave an account (null clears a limit)
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                per_txn_limit_minor: { type: integer, format: int64, nullable: true, description: Largest single payment }
+                daily_limit_minor: { type: integer, format: int64, nullable: true, description: Largest total in any 24 hours }
+      responses:
+        "200": { description: The account, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+  /v1/accounts/{id}/close:
+    post:
+      tags: [Controls]
+      summary: Close an account for good (needs a zero balance and nothing in flight)
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      responses:
+        "200": { description: The account, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/fees:
+    get:
+      tags: [Fees]
+      summary: Your fee schedule
+      responses:
+        "200": { description: The schedule, content: { application/json: { schema: { $ref: "#/components/schemas/FeeSchedule" } } } }
+  /v1/fees/quote:
+    get:
+      tags: [Fees]
+      summary: What a payment would cost
+      parameters:
+        - { name: rail, in: query, required: true, schema: { type: string, enum: [upi, imps, neft, rtgs, collect] } }
+        - { name: amount_minor, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200": { description: The quote, content: { application/json: { schema: { type: object, properties: { rail: { type: string }, amount_minor: { type: integer }, fee_minor: { type: integer }, mode: { type: string, enum: [none, deduct, invoice] } } } } } }
+  /v1/billing:
+    get:
+      tags: [Fees]
+      summary: Your fee statement (last 30 days unless from/to are given)
+      parameters:
+        - { name: from, in: query, description: Unix seconds, schema: { type: integer } }
+        - { name: to, in: query, description: Unix seconds, schema: { type: integer } }
+      responses:
+        "200": { description: Totals per rail and currency, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BillingLine" } } } } }
+  /v1/sandbox/accounts/{id}/fund:
+    post:
+      tags: [Sandbox]
+      summary: Test mode only. Put pretend money in an account
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [amount_minor], properties: { amount_minor: { type: integer, minimum: 1 } } } } }
+      responses:
+        "204": { description: Done }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/sandbox/payouts/{id}/{outcome}:
+    post:
+      tags: [Sandbox]
+      summary: Test mode only. Finish a `processing` payout
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: outcome, in: path, required: true, schema: { type: string, enum: [settle, fail] } }
+      responses:
+        "200": { description: The payout, content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+  /v1/sandbox/collections/{id}/{outcome}:
+    post:
+      tags: [Sandbox]
+      summary: Test mode only. The payer approves or declines a pending request
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: outcome, in: path, required: true, schema: { type: string, enum: [succeed, fail] } }
+      responses:
+        "200": { description: The collection, content: { application/json: { schema: { $ref: "#/components/schemas/Collection" } } } }
+  /rails/{name}/callback:
+    post:
+      summary: Called by a partner bank. Not for clients.
+      security: []
+      parameters: [ { name: name, in: path, required: true, schema: { type: string } } ]
+      responses:
+        "204": { description: Accepted }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: "bk_test_... or bk_live_..."
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Any unique string (1 to 128 characters), e.g. your own order id.
+      schema: { type: string, maxLength: 128 }
+  responses:
+    Error:
+      description: An error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Error: { type: object, properties: { error: { type: string } } }
+    Me:
+      type: object
+      properties:
+        tenant_id: { type: string, format: uuid }
+        key_id: { type: string, format: uuid }
+        livemode: { type: boolean }
+        settings:
+          type: object
+          description: What the operator has set for you
+          properties:
+            name: { type: string }
+            status: { type: string }
+            webhook_url: { type: string, nullable: true }
+            max_payout_minor: { type: integer, nullable: true }
+            daily_payout_limit_minor: { type: integer, nullable: true }
+            unverified_daily_limit_minor: { type: integer, nullable: true }
+            api_rate_limit_per_min: { type: integer, nullable: true }
+            fee_mode: { type: string, enum: [none, deduct, invoice] }
+    NewCustomer:
+      type: object
+      required: [external_ref, name]
+      properties:
+        external_ref: { type: string, maxLength: 128, description: Your own id for this person }
+        name: { type: string, maxLength: 100 }
+    Customer:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        external_ref: { type: string }
+        name: { type: string }
+        kyc_status: { type: string, enum: [unverified, pending, verified, rejected] }
+    NewAccount:
+      type: object
+      required: [currency]
+      properties:
+        currency: { type: string, example: INR, description: ISO 4217 code }
+        label: { type: string }
+    Account:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        owner: { type: string, description: The account label }
+        currency: { type: string }
+        minor_unit_digits: { type: integer, example: 2 }
+        balance_minor: { type: integer, format: int64 }
+        status: { type: string, enum: [active, frozen, closed] }
+        frozen_reason: { type: string, nullable: true }
+        per_txn_limit_minor: { type: integer, format: int64, nullable: true }
+        daily_limit_minor: { type: integer, format: int64, nullable: true }
+    Transaction:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        kind: { type: string, description: "deposit, withdrawal, transfer_in, transfer_out, payout, payout_reversal, collection, fee, fee_reversal, ..." }
+        currency: { type: string }
+        amount_minor: { type: integer, format: int64 }
+        balance_after_minor: { type: integer, format: int64 }
+        created_at: { type: integer, format: int64 }
+    StatementPage:
+      type: object
+      properties:
+        transactions: { type: array, items: { $ref: "#/components/schemas/Transaction" } }
+        next_before: { type: integer, nullable: true }
+    NewTransfer:
+      type: object
+      required: [from, to, amount_minor]
+      properties:
+        from: { type: string, format: uuid }
+        to: { type: string, format: uuid }
+        amount_minor: { type: integer, format: int64, minimum: 1 }
+        idempotency_key: { type: string }
+    TransferReceipt:
+      type: object
+      properties:
+        from_currency: { type: string }
+        to_currency: { type: string }
+        debited_minor: { type: integer, format: int64 }
+        credited_minor: { type: integer, format: int64 }
+        from_balance_minor: { type: integer, format: int64 }
+        to_balance_minor: { type: integer, format: int64 }
+    Destination:
+      description: A UPI address, or a bank account for IMPS / NEFT / RTGS
+      oneOf:
+        - type: object
+          required: [vpa]
+          properties: { vpa: { type: string, example: asha@okbank } }
+        - type: object
+          required: [account_number, ifsc, name]
+          properties:
+            account_number: { type: string, example: "123456789012" }
+            ifsc: { type: string, example: HDFC0001234 }
+            name: { type: string }
+    NewPayout:
+      type: object
+      required: [account_id, amount_minor, rail, destination]
+      properties:
+        account_id: { type: string, format: uuid }
+        amount_minor: { type: integer, format: int64, description: "Limits: UPI 1 to 1,00,000 INR; IMPS to 5,00,000; RTGS from 2,00,000" }
+        rail: { type: string, enum: [upi, imps, neft, rtgs] }
+        destination: { $ref: "#/components/schemas/Destination" }
+    Payout:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        amount_minor: { type: integer, format: int64 }
+        currency: { type: string }
+        rail: { type: string }
+        destination: { type: object }
+        status: { type: string, enum: [pending, processing, settled, failed, review] }
+        rail_reference: { type: string, nullable: true }
+        failure_reason: { type: string, nullable: true }
+        fee_minor: { type: integer, format: int64, description: What was charged for this payout }
+        livemode: { type: boolean }
+        created_at: { type: integer, format: int64 }
+    NewCollection:
+      type: object
+      required: [account_id, amount_minor, payer_vpa]
+      properties:
+        account_id: { type: string, format: uuid }
+        amount_minor: { type: integer, format: int64 }
+        payer_vpa: { type: string, example: payer@okbank }
+    Collection:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        account_id: { type: string, format: uuid }
+        amount_minor: { type: integer, format: int64 }
+        currency: { type: string }
+        payer: { type: object }
+        status: { type: string, enum: [pending, succeeded, failed, expired] }
+        rail_reference: { type: string, nullable: true }
+        failure_reason: { type: string, nullable: true }
+        fee_minor: { type: integer, format: int64 }
+        expires_at: { type: integer, format: int64 }
+        livemode: { type: boolean }
+        created_at: { type: integer, format: int64 }
+    Event:
+      type: object
+      description: |
+        Types: payout.created, payout.settled, payout.failed, payout.review, collection.created,
+        collection.succeeded, collection.failed, collection.expired, transfer.completed, account.frozen,
+        account.unfrozen, account.closed, customer.kyc_updated.
+        The webhook body is exactly `payload`.
+      properties:
+        id: { type: string, format: uuid }
+        seq: { type: integer, format: int64 }
+        type: { type: string }
+        status: { type: string, enum: [pending, delivered, failed, skipped] }
+        attempts: { type: integer }
+        created_at: { type: integer, format: int64 }
+        payload:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            type: { type: string }
+            livemode: { type: boolean }
+            created_at: { type: integer }
+            data: { type: object, properties: { object: { type: object } } }
+    FeeRule:
+      type: object
+      properties:
+        fixed_minor: { type: integer, format: int64 }
+        bps: { type: integer, description: 100 = 1% }
+        min_minor: { type: integer, format: int64 }
+        max_minor: { type: integer, format: int64, nullable: true }
+    FeeSchedule:
+      type: object
+      properties:
+        mode: { type: string, enum: [none, deduct, invoice] }
+        rules: { type: object, additionalProperties: { $ref: "#/components/schemas/FeeRule" } }
+    BillingLine:
+      type: object
+      properties:
+        rail: { type: string }
+        currency: { type: string }
+        count: { type: integer }
+        volume_minor: { type: integer, format: int64 }
+        fees_minor: { type: integer, format: int64 }
+        reversed_minor: { type: integer, format: int64, description: Fees given back because the payout failed }

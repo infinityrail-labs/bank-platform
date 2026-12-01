@@ -1,0 +1,8 @@
+target/
+.env
+secrets/
+backups/
+__pycache__/
+.dart_tool/
+sdk/dart/pubspec.lock
+node_modules/
