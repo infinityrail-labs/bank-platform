@@ -30,6 +30,14 @@ pub struct User {
     pub email: String,
 }
 
+/// What a correct password leads to: a session, or (when two-factor is on) a short-lived challenge.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum LoginOutcome {
+    Session(LoginResult),
+    Mfa { mfa_required: bool, mfa_token: String },
+}
+
 #[derive(Debug, Serialize)]
 pub struct LoginResult {
     pub token: String,
@@ -37,7 +45,7 @@ pub struct LoginResult {
 }
 
 pub struct Auth {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
     /// A real hash we verify against when the email is unknown, to take equal time.
     dummy_hash: String,
     /// email -> (failures, time of first failure in the window). Per server instance.
@@ -74,17 +82,33 @@ impl Auth {
         }
     }
 
+    #[cfg(test)]
+    /// Password login for people without two-factor. With two-factor on this fails with `MfaRequired`:
+    /// use [`Auth::login_step`] and [`Auth::login_two_factor`].
     pub async fn login(&self, email: &str, password: &str, now: u64) -> Result<LoginResult, BankError> {
+        match self.login_step(email, password, now).await? {
+            LoginOutcome::Session(r) => Ok(r),
+            LoginOutcome::Mfa { .. } => Err(BankError::MfaRequired),
+        }
+    }
+
+    /// Check the password. If two-factor is on, hand back a 5-minute challenge instead of a session.
+    pub async fn login_step(&self, email: &str, password: &str, now: u64) -> Result<LoginOutcome, BankError> {
         let email = normalize_email(email).map_err(|_| BankError::InvalidCredentials)?;
         self.check_not_locked(&email, now)?;
 
-        let row = sqlx::query("SELECT id, password_hash FROM users WHERE email = $1 AND tenant_id IS NULL")
-            .bind(&email)
-            .fetch_optional(&self.pool)
-            .await?;
-        let (user_id, hash) = match &row {
-            Some(r) => (Some(r.try_get::<Uuid, _>("id")?), r.try_get::<String, _>("password_hash")?),
-            None => (None, self.dummy_hash.clone()),
+        let row =
+            sqlx::query("SELECT id, password_hash, totp_enabled FROM users WHERE email = $1 AND tenant_id IS NULL")
+                .bind(&email)
+                .fetch_optional(&self.pool)
+                .await?;
+        let (user_id, hash, two_factor) = match &row {
+            Some(r) => (
+                Some(r.try_get::<Uuid, _>("id")?),
+                r.try_get::<String, _>("password_hash")?,
+                r.try_get::<bool, _>("totp_enabled")?,
+            ),
+            None => (None, self.dummy_hash.clone(), false),
         };
         let password = password.to_string();
         let password_ok = tokio::task::spawn_blocking(move || verify_password(&password, &hash))
@@ -97,6 +121,13 @@ impl Auth {
         };
         self.clear_failures(&email);
 
+        if two_factor {
+            return self.start_challenge(user_id, now).await;
+        }
+        Ok(LoginOutcome::Session(self.start_session(user_id, now).await?))
+    }
+
+    pub(crate) async fn start_session(&self, user_id: Uuid, now: u64) -> Result<LoginResult, BankError> {
         // Tidy up expired sessions, then start a new one.
         sqlx::query("DELETE FROM auth_sessions WHERE expires_at < $1").bind(now as i64).execute(&self.pool).await?;
         let token = new_token();
@@ -109,6 +140,12 @@ impl Auth {
             .execute(&self.pool)
             .await?;
         Ok(LoginResult { token, expires_at })
+    }
+
+    /// Sign out everywhere: every session of this person ends.
+    pub async fn logout_all(&self, user_id: Uuid) -> Result<(), BankError> {
+        sqlx::query("DELETE FROM auth_sessions WHERE user_id = $1").bind(user_id).execute(&self.pool).await?;
+        Ok(())
     }
 
     /// Who does this token belong to? Fails if it is unknown or expired.
@@ -190,12 +227,12 @@ fn normalize_email(email: &str) -> Result<String, BankError> {
     }
 }
 
-fn hash_password(password: &str) -> Result<String, BankError> {
+pub(crate) fn hash_password(password: &str) -> Result<String, BankError> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|_| BankError::Internal)
 }
 
-fn verify_password(password: &str, hash: &str) -> bool {
+pub(crate) fn verify_password(password: &str, hash: &str) -> bool {
     match PasswordHash::new(hash) {
         Ok(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
         Err(_) => false,
@@ -203,13 +240,13 @@ fn verify_password(password: &str, hash: &str) -> bool {
 }
 
 /// 256 random bits from the operating system, as hex.
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     hex::encode(bytes)
 }
 
-fn token_hash(token: &str) -> String {
+pub(crate) fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 

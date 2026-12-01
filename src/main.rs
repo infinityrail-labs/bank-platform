@@ -63,6 +63,7 @@ mod ratelimit;
 mod receivables;
 mod review;
 mod routes;
+mod security;
 mod tenant;
 #[cfg(test)]
 mod testutil;

@@ -63,7 +63,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::audit::{self, AuditEntry};
-use crate::auth::{Auth, LoginResult, User};
+use crate::auth::{Auth, LoginOutcome, LoginResult, User};
 use crate::bank::{now_secs, Bank, HistoryPage};
 use crate::cards::{CardOrder, CardReport, Cards, Discrepancy, ImportResult, Refund, SettlementLine, WebhookOutcome};
 use crate::chain::{Anchor, Block, ChainStatus};
@@ -74,6 +74,7 @@ use crate::payments::{PaymentSession, Payments};
 use crate::ratelimit::{bucket_for, RateLimiter};
 use crate::receivables::Receivable;
 use crate::review::{Resolution, ReviewItem};
+use crate::security::{SecurityStatus, TwoFactorSetup};
 use crate::upi;
 
 /// Everything the handlers need. Cheap to clone.
@@ -111,6 +112,14 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
+        .route("/auth/logout-all", post(logout_all))
+        .route("/auth/login/2fa", post(login_two_factor))
+        .route("/auth/security", get(security_status))
+        .route("/auth/2fa/setup", post(two_factor_setup))
+        .route("/auth/2fa/enable", post(two_factor_enable))
+        .route("/auth/2fa/disable", post(two_factor_disable))
+        .route("/auth/mpin", put(set_mpin))
+        .route("/auth/mpin/verify", post(verify_mpin))
         .route("/me", get(me))
         .route("/accounts", post(open_account).get(list_accounts))
         .route("/accounts/:id", get(get_account))
@@ -362,6 +371,15 @@ struct TransferBody {
     to: Uuid,
     amount_minor: Cents,
     idempotency_key: Option<String>,
+    /// Needed when the customer has set an MPIN.
+    mpin: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WithdrawBody {
+    amount_minor: Cents,
+    /// Needed when the customer has set an MPIN.
+    mpin: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -476,8 +494,93 @@ async fn register(
 async fn login(
     State(state): State<AppState>,
     Json(body): Json<CredentialsBody>,
+) -> Result<Json<LoginOutcome>, BankError> {
+    Ok(Json(state.auth.login_step(&body.email, &body.password, now_secs()).await?))
+}
+
+#[derive(Deserialize)]
+struct TwoFactorLoginBody {
+    mfa_token: String,
+    code: String,
+}
+
+async fn login_two_factor(
+    State(state): State<AppState>,
+    Json(body): Json<TwoFactorLoginBody>,
 ) -> Result<Json<LoginResult>, BankError> {
-    Ok(Json(state.auth.login(&body.email, &body.password, now_secs()).await?))
+    Ok(Json(state.auth.login_two_factor(&body.mfa_token, &body.code, now_secs()).await?))
+}
+
+async fn logout_all(State(state): State<AppState>, user: AuthUser) -> Result<StatusCode, BankError> {
+    state.auth.logout_all(user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn security_status(State(state): State<AppState>, user: AuthUser) -> Result<Json<SecurityStatus>, BankError> {
+    Ok(Json(state.auth.security_status(user.id).await?))
+}
+
+async fn two_factor_setup(State(state): State<AppState>, user: AuthUser) -> Result<Json<TwoFactorSetup>, BankError> {
+    Ok(Json(state.auth.two_factor_setup(user.id).await?))
+}
+
+#[derive(Deserialize)]
+struct CodeBody {
+    code: String,
+}
+
+async fn two_factor_enable(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<CodeBody>,
+) -> Result<Json<serde_json::Value>, BankError> {
+    let codes = state.auth.two_factor_enable(user.id, &body.code, now_secs()).await?;
+    Ok(Json(json!({ "recovery_codes": codes })))
+}
+
+#[derive(Deserialize)]
+struct DisableBody {
+    password: String,
+    code: String,
+}
+
+async fn two_factor_disable(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<DisableBody>,
+) -> Result<StatusCode, BankError> {
+    state.auth.two_factor_disable(user.id, &body.password, &body.code, now_secs()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct SetMpinBody {
+    password: String,
+    mpin: String,
+}
+
+async fn set_mpin(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<SetMpinBody>,
+) -> Result<StatusCode, BankError> {
+    state.auth.set_mpin(user.id, &body.password, &body.mpin).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct MpinBody {
+    mpin: String,
+}
+
+/// Checks the MPIN (to unlock the app). Wrong tries count towards the lockout.
+async fn verify_mpin(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<MpinBody>,
+) -> Result<StatusCode, BankError> {
+    state.auth.verify_mpin(user.id, &body.mpin, now_secs()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn logout(State(state): State<AppState>, user: AuthUser) -> Result<StatusCode, BankError> {
@@ -528,8 +631,9 @@ async fn withdraw(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
-    Json(body): Json<AmountBody>,
+    Json(body): Json<WithdrawBody>,
 ) -> Result<Json<Transaction>, BankError> {
+    state.auth.require_mpin(user.id, body.mpin.as_deref(), now_secs()).await?;
     Ok(Json(state.bank.withdraw(user.id, id, body.amount_minor).await?))
 }
 
@@ -547,6 +651,7 @@ async fn transfer(
     user: AuthUser,
     Json(body): Json<TransferBody>,
 ) -> Result<Json<TransferReceipt>, BankError> {
+    state.auth.require_mpin(user.id, body.mpin.as_deref(), now_secs()).await?;
     let receipt = state.bank.transfer(user.id, body.from, body.to, body.amount_minor, body.idempotency_key).await?;
     Ok(Json(receipt))
 }

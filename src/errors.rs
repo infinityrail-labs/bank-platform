@@ -37,6 +37,17 @@ pub enum BankError {
     InvalidCredentials,
     TooManyAttempts,
     Unauthenticated,
+    // two-factor and MPIN
+    #[cfg_attr(not(test), allow(dead_code))]
+    // only the test helper `Auth::login` reports it; the API returns a challenge
+    MfaRequired,
+    InvalidCode,
+    TwoFactorAlreadyOn,
+    TwoFactorNotSetUp,
+    WeakMpin,
+    MpinRequired,
+    WrongMpin,
+    MpinLocked,
     IdempotencyConflict,
     Internal,
     // cards
@@ -99,6 +110,14 @@ impl fmt::Display for BankError {
             BankError::InvalidCredentials => "wrong email or password",
             BankError::TooManyAttempts => "too many failed attempts, try again later",
             BankError::Unauthenticated => "login required",
+            BankError::MfaRequired => "a one-time code is required to finish signing in",
+            BankError::InvalidCode => "wrong or expired code",
+            BankError::TwoFactorAlreadyOn => "two-factor sign-in is already on",
+            BankError::TwoFactorNotSetUp => "start two-factor setup first",
+            BankError::WeakMpin => "MPIN must be 6 digits and not an obvious pattern like 123456 or 000000",
+            BankError::MpinRequired => "your MPIN is required for this action",
+            BankError::WrongMpin => "wrong MPIN",
+            BankError::MpinLocked => "MPIN locked after too many wrong tries, try again later",
             BankError::IdempotencyConflict => "this idempotency key was already used for a different request",
             BankError::Internal => "internal error",
             BankError::CardsNotConfigured => "card payments are not configured on this server",
@@ -142,6 +161,8 @@ impl IntoResponse for BankError {
             BankError::BadSignature
             | BankError::Unauthorized
             | BankError::Unauthenticated
+            | BankError::MfaRequired
+            | BankError::InvalidCode
             | BankError::InvalidCredentials => StatusCode::UNAUTHORIZED,
             BankError::UpiNotConfigured
             | BankError::ConfirmationsDisabled
@@ -158,14 +179,20 @@ impl IntoResponse for BankError {
             | BankError::AccountClosed
             | BankError::AccountNotEmpty
             | BankError::EmailTaken
+            | BankError::TwoFactorAlreadyOn
+            | BankError::TwoFactorNotSetUp
             | BankError::IdempotencyConflict => StatusCode::CONFLICT,
-            BankError::TooManyAttempts | BankError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            BankError::TooManyAttempts | BankError::RateLimited | BankError::MpinLocked => {
+                StatusCode::TOO_MANY_REQUESTS
+            }
             BankError::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             BankError::ProviderError => StatusCode::BAD_GATEWAY,
             BankError::TenantSuspended
             | BankError::SandboxOnly
             | BankError::AccountFrozen
             | BankError::FrozenByOperator
+            | BankError::MpinRequired
+            | BankError::WrongMpin
             | BankError::KycRequired => StatusCode::FORBIDDEN,
             _ => StatusCode::BAD_REQUEST,
         };

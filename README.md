@@ -33,7 +33,7 @@ an admin audit log, monitoring, backups and a restore drill.
 | `src/api_v1.rs` | The client API (`/v1`) and the operator endpoints that onboard clients. |
 | `src/routes.rs` | The original direct-customer and admin endpoints (full list at the top of the file). |
 | `src/main.rs` | Settings, startup checks, commands (`verify`, `healthcheck`). |
-| `openapi.yaml`, `docs/INTEGRATION.md`, `docs/RAILS.md` | The API contract (checked against the routes), the client libraries (Python, JavaScript, Dart) live in the **bank-sdks** repo, the client quick start, the guide for connecting real banks. |
+| `openapi.yaml`, `docs/INTEGRATION.md`, `docs/CUSTOMER_SECURITY.md`, `docs/RAILS.md` | The API contract (checked against the routes), the client libraries (Python, JavaScript, Dart) live in the **bank-sdks** repo, the client quick start, the guide for connecting real banks. |
 | `ops/`, `scripts/backup_loop.sh`, `scripts/publish_anchors.py` | Prometheus alerts, Grafana dashboard, scheduled backups with off-site copy and restore drill, the off-site ledger-anchor watcher. |
 | `scripts/`, `docker-compose.yml`, `Caddyfile`, `.github/workflows/ci.yml`, `docs/RUNBOOK.md` | Backups and restore drill, secrets, TLS proxy, CI, what to do when things go wrong. |
 
