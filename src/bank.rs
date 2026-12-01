@@ -243,8 +243,20 @@ impl Bank {
         Ok(record)
     }
 
-    /// Move `amount` (in the SENDER's currency) from the customer's account to
-    /// any account. If the currencies differ, the amount is converted.
+    /// Move money from one of the customer's accounts to any account.
+    ///
+    /// In plain words, like a careful cashier:
+    ///   1. Look at the request: is the amount sensible, are the two accounts different?
+    ///   2. Have we seen this exact request before (same `idempotency_key`)? Then give back the old receipt and do
+    ///      nothing, so a customer who taps "Send" twice only pays once.
+    ///   3. Lock both accounts so nobody else can touch them for a moment.
+    ///   4. Check everything: does the sender own it, is it allowed to send, does it have enough money?
+    ///   5. If the two accounts use different currencies, convert the amount.
+    ///   6. Take the money from one account, add it to the other, write it in the ledger, keep the receipt.
+    ///
+    /// Either all of this happens, or none of it does. If anything fails, nothing changes.
+    ///
+    /// `amount` is in the SENDER's currency, as a whole number of the smallest unit (paise, cents).
     pub async fn transfer(
         &self,
         user_id: Uuid,
@@ -253,6 +265,7 @@ impl Bank {
         amount: Cents,
         idempotency_key: Option<String>,
     ) -> Result<TransferReceipt, BankError> {
+        // 1. Is the request sensible?
         check_amount(amount)?;
         if from == to {
             return Err(BankError::SameAccount);
@@ -262,8 +275,10 @@ impl Bank {
                 return Err(BankError::InvalidRequest);
             }
         }
+        // Everything below happens inside ONE database transaction: all or nothing.
         let mut tx = self.pool.begin().await?;
 
+        // 2. Seen this request before? Then answer with the old receipt.
         if let Some(key) = &idempotency_key {
             // Two requests with the same key wait for each other here, so a
             // retry can never run at the same time as the original.
@@ -291,7 +306,8 @@ impl Bank {
             }
         }
 
-        // Step 1: lock both accounts (in id order) and CHECK everything.
+        // 3 and 4. Lock both accounts (always in the same order, so two transfers cannot get stuck waiting on
+        // each other) and CHECK everything.
         let accounts = lock_accounts(&mut tx, &[from, to]).await?;
         let sender = accounts
             .iter()
@@ -306,6 +322,7 @@ impl Bank {
         if sender.balance_minor < amount {
             return Err(BankError::InsufficientFunds);
         }
+        // 5. Same currency: the receiver gets the same amount. Different currency: convert it.
         let credited = if sender.currency == receiver.currency {
             amount
         } else {
@@ -320,7 +337,7 @@ impl Bank {
         let new_to = receiver.balance_minor.checked_add(credited).ok_or(BankError::Overflow)?;
         let new_from = sender.balance_minor - amount;
 
-        // Step 2: CHANGE. Any failure here rolls the whole transaction back.
+        // 6. CHANGE the balances and write the ledger. Any failure here rolls the whole transaction back.
         set_balance(&mut tx, from, new_from).await?;
         set_balance(&mut tx, to, new_to).await?;
         append(&mut tx, from, TransactionKind::TransferOut, &sender.currency, amount, new_from).await?;

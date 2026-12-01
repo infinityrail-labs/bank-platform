@@ -7,7 +7,7 @@ real connection plugs in later through one small **rail adapter**, without chang
 Underneath: a multi-currency ledger, a tamper-evident hash chain, refunds / chargebacks / reconciliation,
 an admin audit log, monitoring, backups and a restore drill.
 
-186 automated tests (plus the SDK tests in Python, JavaScript and Dart) run against a real PostgreSQL database; `cargo clippy -D warnings` and
+195 automated tests (plus the SDK tests in Python, JavaScript and Dart) run against a real PostgreSQL database; `cargo clippy -D warnings` and
 `cargo fmt --check` pass. See **[Is it production ready?](#is-it-production-ready)** before using real money.
 
 ## Read the files in this order
@@ -17,7 +17,7 @@ an admin audit log, monitoring, backups and a restore drill.
 | `src/models.rs`, `src/currency.rs`, `src/errors.rs` | The data, world currencies and exchange math, every failure and its HTTP status. |
 | `src/chain.rs` | The hash chain ("blockchain") of every transaction, paged verifier, anchors. |
 | `src/bank.rs` | Deposits, withdrawals, transfers as locked database transactions; statements; chain access. |
-| `src/auth.rs` | Register / login / logout (Argon2 passwords, hashed tokens, lockout). |
+| `src/auth.rs`, `src/security.rs` | Register / login / logout (Argon2 passwords, hashed tokens, lockout), plus two-factor codes, recovery codes and the MPIN. |
 | `src/upi.rs`, `src/payments.rs` | UPI links, QR codes, signed confirmations, late and unmatched payments. |
 | `src/cards.rs` + `src/cards/` | Cards via the provider's checkout: `refunds`, `disputes`, `report`, `resolve` (review items), `settlement` (reconciliation). |
 | `src/receivables.rs` | Money customers owe the bank (lost disputes), collected from balances. |
@@ -27,7 +27,6 @@ an admin audit log, monitoring, backups and a restore drill.
 | `src/rails/` | The bank connection interface (`Rail`), validation and limits per rail, and the bank simulator. |
 | `src/controls.rs` | Who may send money out: frozen accounts, per-payment and 24-hour limits, KYC caps. |
 | `src/tenant/fees.rs`, `controls.rs`, `routing.rs` | Per-client fees and billing, freeze/limits/KYC/close, choosing and failing over between banks. |
-| `flutter_app/` | The customer app in Flutter (Android, iOS, web, Windows, macOS, Linux): sign in, accounts, statements, send money, add money by UPI. Tested; web build run against this backend. |
 | `src/ui.rs`, `ui/` | The operator console (`/dashboard`) and the client portal (`/portal`), plain HTML/JS compiled into the program. |
 | `src/webhooks.rs` | Reliable signed webhooks to clients (outbox, retries, SSRF protection). |
 | `src/api_v1.rs` | The client API (`/v1`) and the operator endpoints that onboard clients. |

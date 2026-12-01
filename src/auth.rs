@@ -93,6 +93,15 @@ impl Auth {
     }
 
     /// Check the password. If two-factor is on, hand back a 5-minute challenge instead of a session.
+    ///
+    /// In plain words:
+    ///   1. Too many wrong passwords recently for this email? Refuse for a while.
+    ///   2. Find the person. If the email is unknown we still do the same slow password check, so nobody can tell
+    ///      "no such email" from "wrong password" by how long we take.
+    ///   3. Wrong password: remember the failure and say "wrong email or password".
+    ///   4. Right password, two-factor ON: do NOT log in yet. Hand back a short-lived ticket; the app must now send
+    ///      the 6-digit code with that ticket.
+    ///   5. Right password, two-factor OFF: log in (give a session token).
     pub async fn login_step(&self, email: &str, password: &str, now: u64) -> Result<LoginOutcome, BankError> {
         let email = normalize_email(email).map_err(|_| BankError::InvalidCredentials)?;
         self.check_not_locked(&email, now)?;
