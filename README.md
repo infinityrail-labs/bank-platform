@@ -31,7 +31,7 @@ an admin audit log, monitoring, backups and a restore drill.
 | `src/ui.rs`, `ui/` | The operator console (`/dashboard`) and the client portal (`/portal`), plain HTML/JS compiled into the program. |
 | `src/webhooks.rs` | Reliable signed webhooks to clients (outbox, retries, SSRF protection). |
 | `src/api_v1.rs` | The client API (`/v1`) and the operator endpoints that onboard clients. |
-| `src/routes.rs` | The original direct-customer and admin endpoints (full list at the top of the file). |
+| `src/routes/` | The direct-customer and admin endpoints, one file per area (`auth`, `accounts`, `upi`, `cards`, `admin`, `chain`, `health`); the full list is at the top of `routes/mod.rs`. |
 | `src/main.rs` | Settings, startup checks, commands (`verify`, `healthcheck`). |
 | `openapi.yaml`, `docs/INTEGRATION.md`, `docs/CUSTOMER_SECURITY.md`, `docs/RAILS.md` | The API contract (checked against the routes), the client libraries (Python, JavaScript, Dart) live in the **bank-sdks** repo, the client quick start, the guide for connecting real banks. |
 | `ops/`, `scripts/backup_loop.sh`, `scripts/publish_anchors.py` | Prometheus alerts, Grafana dashboard, scheduled backups with off-site copy and restore drill, the off-site ledger-anchor watcher. |
