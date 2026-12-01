@@ -8,6 +8,7 @@
 //!   errors.rs   - everything that can go wrong, and the HTTP status for each
 //!   bank.rs     - the rules of the bank (deposit, withdraw, transfer), on PostgreSQL
 //!   auth.rs     - customer login (Argon2 passwords, session tokens)
+//!   security.rs - two-factor codes, recovery codes and the MPIN
 //!   cards.rs    - credit/debit card payments via the provider's checkout + signed webhook
 //!   upi.rs      - UPI links, QR codes, signature checks
 //!   payments.rs - UPI payment sessions and safe confirmation
@@ -15,7 +16,8 @@
 //!   review.rs   - the shape of "things a person must look at"
 //!   audit.rs    - append-only record of every admin action
 //!   ratelimit.rs, metrics.rs, worker.rs - flood protection, monitoring, background jobs
-//!   routes.rs   - the HTTP endpoints
+//!   routes/     - the HTTP endpoints, one file per area (see routes/mod.rs)
+//!   api_v1.rs   - the /v1 API for client companies; tenant/ and rails/ hold what it uses
 //!   ../migrations/*.sql - the database tables
 //!
 //! Commands:
