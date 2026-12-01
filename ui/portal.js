@@ -1,11 +1,11 @@
 /* Client portal: a company sees and runs its own customers, accounts, payouts and webhooks. */
 (function () {
   "use strict";
-  const { h, table, card, status, money, when, toast, modal, form } = UI;
+  const { h, table, card, status, money, when, toast, modal, form, ask, confirm } = UI;
   let me = null; // who this key is (filled at sign-in)
   const test = () => me && !me.livemode;
   const run = (render) => async (fn) => { try { await fn(); await render(); } catch (e) { toast(e.message, true); } };
-  const id8 = (id) => h("span", { class: "mono", title: id, text: String(id).slice(0, 8) });
+  const id8 = (id) => UI.copyable(id, String(id).slice(0, 8));
   const key = () => "ui-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random());
 
   const pages = {
@@ -14,13 +14,13 @@
       const inr = accounts.filter((a) => a.currency === "INR").reduce((s, a) => s + a.balance_minor, 0);
       const s = me.settings;
       root.append(h("h2", { text: s.name }),
-        test() ? h("p", { class: "panel" }, "You are using a ", h("b", { text: "test" }), " key: fake money and a simulated bank. Nothing here is real.") : null,
+        test() ? h("p", { class: "notice" }, "You are using a ", h("b", { text: "test" }), " key: fake money and a simulated bank. Nothing here is real.") : null,
         h("div", { class: "cards" },
-          card(accounts.length, "accounts"), card(money(inr), "held in INR accounts"),
-          card(payouts.filter((p) => p.status === "review").length, "payouts waiting on the bank", payouts.some((p) => p.status === "review") ? "bad" : "good"),
-          card(payouts.filter((p) => p.status === "processing").length, "payouts processing"),
-          card(collections.filter((c) => c.status === "pending").length, "collect requests pending"),
-          card(accounts.filter((a) => a.status === "frozen").length, "frozen accounts")),
+          card(accounts.length, "accounts", "", "wallet"), card(money(inr), "held in INR accounts", "", "card"),
+          card(payouts.filter((p) => p.status === "review").length, "payouts waiting on the bank", payouts.some((p) => p.status === "review") ? "bad" : "good", "alert"),
+          card(payouts.filter((p) => p.status === "processing").length, "payouts processing", "", "up"),
+          card(collections.filter((c) => c.status === "pending").length, "collect requests pending", "", "down"),
+          card(accounts.filter((a) => a.status === "frozen").length, "frozen accounts", "", "shield")),
         h("div", { class: "panel" }, h("h3", { text: "Your limits and pricing" }), table([{ label: "Setting", key: "k" }, { label: "Value", key: "v" }], [
           { k: "Largest single payout", v: s.max_payout_minor === null ? "no client-wide limit" : money(s.max_payout_minor) },
           { k: "Payouts per 24 hours", v: s.daily_payout_limit_minor === null ? "no client-wide limit" : money(s.daily_payout_limit_minor) },
@@ -40,8 +40,11 @@
           { label: "Name", key: "name" }, { label: "Your id", key: "external_ref", mono: true }, { label: "KYC", render: (c) => status(c.kyc_status) },
           { label: "Set KYC", render: (c) => h("select", { onchange: (e) => r(async () => { await api.post("/v1/customers/" + c.id + "/kyc", { status: e.target.value }); toast("KYC updated"); }) },
               ["unverified", "pending", "verified", "rejected"].map((o) => h("option", { value: o, text: o, selected: o === c.kyc_status }))) },
-          { label: "", render: (c) => h("button", { class: "small", text: "Open account", onclick: () => { const cur = prompt("Currency (e.g. INR)", "INR"); if (cur) r(async () => { await api.post("/v1/customers/" + c.id + "/accounts", { currency: cur }); toast("Account opened"); }); } }) },
-        ], list, "No customers yet.")));
+          { label: "", render: (c) => h("button", { class: "small", text: "Open account", onclick: () => r(async () => {
+              const answers = await ask("Open an account for " + c.name, "", [{ name: "currency", label: "Currency (for example INR)", value: "INR" }], "Open account");
+              if (!answers || !answers.currency) return;
+              await api.post("/v1/customers/" + c.id + "/accounts", { currency: answers.currency.toUpperCase() }); toast("Account opened"); }) }) },
+        ], list, "No customers yet. Add your first one above.", { search: true })));
     },
 
     Accounts: async (root, api, render) => {
@@ -53,14 +56,19 @@
         { label: "Limits", render: (a) => (a.per_txn_limit_minor || a.daily_limit_minor) ? "≤ " + (a.per_txn_limit_minor ? money(a.per_txn_limit_minor, a.minor_unit_digits) : "∞") + " each, " + (a.daily_limit_minor ? money(a.daily_limit_minor, a.minor_unit_digits) : "∞") + " / day" : "none" },
         { label: "", render: (a) => h("div", { class: "row" },
           h("button", { class: "small", text: "Statement", onclick: () => statement(api, a) }),
-          a.status === "active" ? h("button", { class: "small", text: "Freeze", onclick: () => r(async () => { const reason = prompt("Reason?"); if (reason === null) return; await api.post("/v1/accounts/" + a.id + "/freeze", { reason }); }) }) : null,
+          a.status === "active" ? h("button", { class: "small", text: "Freeze", onclick: () => r(async () => {
+            const answers = await ask("Freeze this account?", "It can still receive money but cannot send any.", [{ name: "reason", label: "Reason" }], "Freeze");
+            if (!answers) return;
+            await api.post("/v1/accounts/" + a.id + "/freeze", { reason: answers.reason }); }) }) : null,
           a.status === "frozen" ? h("button", { class: "small", text: "Unfreeze", onclick: () => r(async () => { await api.post("/v1/accounts/" + a.id + "/unfreeze"); }) }) : null,
           a.status !== "closed" ? h("button", { class: "small", text: "Limits", onclick: () => r(async () => {
-            const per = prompt("Largest single payment, in minor units (blank = none)", a.per_txn_limit_minor || ""); if (per === null) return;
-            const day = prompt("Largest total per 24 hours, in minor units (blank = none)", a.daily_limit_minor || ""); if (day === null) return;
-            await api.put("/v1/accounts/" + a.id + "/limits", { per_txn_limit_minor: per === "" ? null : Number(per), daily_limit_minor: day === "" ? null : Number(day) }); }) }) : null,
-          a.status !== "closed" ? h("button", { class: "small danger", text: "Close", onclick: () => r(async () => { if (confirm("Close this account for good?")) await api.post("/v1/accounts/" + a.id + "/close"); }) }) : null) },
-      ], list, "No accounts yet. Add a customer first.")));
+            const answers = await ask("Limits for " + a.owner, "Amounts in the smallest unit (paise). Leave blank for no limit.",
+              [{ name: "per", label: "Largest single payment", value: a.per_txn_limit_minor }, { name: "day", label: "Largest total per 24 hours", value: a.daily_limit_minor }], "Save limits");
+            if (!answers) return;
+            await api.put("/v1/accounts/" + a.id + "/limits", { per_txn_limit_minor: answers.per === "" ? null : Number(answers.per), daily_limit_minor: answers.day === "" ? null : Number(answers.day) }); }) }) : null,
+          a.status !== "closed" ? h("button", { class: "small danger", text: "Close", onclick: () => r(async () => {
+            if (await confirm("Close this account?", "This cannot be undone. The balance must be zero.", "Close account", true)) await api.post("/v1/accounts/" + a.id + "/close"); }) }) : null) },
+      ], list, "No accounts yet. Add a customer first.", { search: true })));
     },
 
     Payouts: async (root, api, render) => {
@@ -86,14 +94,14 @@
         preview,
         test() ? h("p", { class: "muted small", text: "Sandbox tricks: a UPI address ending @fail is refused, @pending stays processing, @timeout never answers, @down looks like the bank being offline." }) : null),
         h("div", { class: "panel" }, table([
-          { label: "Payout", render: (p) => id8(p.id) }, { label: "When", render: (p) => when(p.created_at) }, { label: "Rail", key: "rail" },
+          { label: "Payout", render: (p) => id8(p.id) }, { label: "When", render: (p) => UI.ago(p.created_at) }, { label: "Rail", key: "rail" },
           { label: "Amount", num: true, render: (p) => money(p.amount_minor) }, { label: "Fee", num: true, render: (p) => p.fee_minor ? money(p.fee_minor) : "" },
           { label: "Status", render: (p) => status(p.status) }, { label: "Reference", key: "rail_reference", mono: true },
           { label: "", render: (p) => p.status === "processing" && test() ? h("div", { class: "row" },
             h("button", { class: "small", text: "Settle", onclick: () => r(async () => { await api.post("/v1/sandbox/payouts/" + p.id + "/settle"); }) }),
             h("button", { class: "small", text: "Fail", onclick: () => r(async () => { await api.post("/v1/sandbox/payouts/" + p.id + "/fail"); }) })) :
             p.status === "review" ? h("span", { class: "muted small", text: "The operator is checking with the bank" }) : null },
-        ], payouts, "No payouts yet.")));
+        ], payouts, "No payouts yet.", { search: true })));
     },
 
     Collections: async (root, api, render) => {
@@ -106,7 +114,7 @@
             const c = await api.post("/v1/collections", { account_id: v.account, amount_minor: m, payer_vpa: v.payer }, { "Idempotency-Key": key() }); toast("Request " + c.status); }))
           : h("div", { class: "empty", text: "You need an INR account first." })),
         h("div", { class: "panel" }, table([
-          { label: "Request", render: (c) => id8(c.id) }, { label: "When", render: (c) => when(c.created_at) }, { label: "Payer", render: (c) => c.payer.vpa },
+          { label: "Request", render: (c) => id8(c.id) }, { label: "When", render: (c) => UI.ago(c.created_at) }, { label: "Payer", render: (c) => c.payer.vpa },
           { label: "Amount", num: true, render: (c) => money(c.amount_minor) }, { label: "Fee", num: true, render: (c) => c.fee_minor ? money(c.fee_minor) : "" }, { label: "Status", render: (c) => status(c.status) },
           { label: "", render: (c) => c.status === "pending" && test() ? h("div", { class: "row" },
             h("button", { class: "small", text: "Payer approves", onclick: () => r(async () => { await api.post("/v1/sandbox/collections/" + c.id + "/succeed"); }) }),
@@ -119,19 +127,19 @@
       root.append(h("h2", { text: "Events and webhook delivery" }),
         h("p", { class: "muted", text: "delivered = your server answered 2xx. pending = being retried. failed = gave up after 12 tries (read it here instead). skipped = you had no webhook URL." }),
         h("div", { class: "panel" }, table([
-          { label: "#", key: "seq" }, { label: "When", render: (e) => when(e.created_at) }, { label: "Type", key: "type" }, { label: "Delivery", render: (e) => status(e.status) },
+          { label: "#", key: "seq" }, { label: "When", render: (e) => UI.ago(e.created_at) }, { label: "Type", key: "type" }, { label: "Delivery", render: (e) => status(e.status) },
           { label: "Tries", num: true, key: "attempts" },
           { label: "", render: (e) => h("button", { class: "small", text: "Body", onclick: () => modal("Event " + e.id, h("pre", { class: "mono pre", text: JSON.stringify(e.payload, null, 2) })) }) },
-        ], events, "Nothing has happened yet.")));
+        ], events, "Nothing has happened yet.", { search: true })));
     },
 
     Developers: async (root, api) => {
-      const secret = h("div", { class: "keybox", text: "hidden" });
+      const secretSlot = h("div", {}, h("div", { class: "keybox muted", text: "hidden" }));
       root.append(h("h2", { text: "Developers" }),
         h("div", { class: "panel" }, h("h3", { text: "Your key" }), h("p", {}, "Mode: ", h("span", { class: "badge " + (me.livemode ? "live" : "test"), text: me.livemode ? "live" : "test" }), "  Key id: ", h("span", { class: "mono", text: me.key_id }))),
         h("div", { class: "panel" }, h("h3", { text: "Webhook signing secret" }),
           h("p", { class: "muted small", text: "We sign every webhook with this secret. Check X-Bank-Signature before trusting a message (see docs/INTEGRATION.md)." }),
-          secret, h("button", { text: "Show secret", onclick: async () => { try { secret.textContent = (await api.get("/v1/webhook-secret")).secret; } catch (e) { toast(e.message, true); } } })),
+          secretSlot, h("button", { text: "Show secret", onclick: async () => { try { secretSlot.replaceChildren(UI.secretBox((await api.get("/v1/webhook-secret")).secret)); } catch (e) { toast(e.message, true); } } })),
         test() ? h("div", { class: "panel" }, h("h3", { text: "Sandbox: add pretend money" }),
           form([{ name: "id", label: "Account id" }, { name: "amount", label: "Amount", placeholder: "1000.00" }], "Add money", async (v) => {
             const m = UI.toMinor(v.amount); if (!m) throw new Error("Enter an amount like 1000.00");
@@ -152,14 +160,16 @@
 
   async function statement(api, account) {
     const data = await api.get("/v1/accounts/" + account.id + "/transactions?limit=100");
-    modal("Statement: " + account.owner, table([
-      { label: "When", render: (t) => when(t.created_at) }, { label: "Kind", key: "kind" },
+    modal.wide("Statement: " + account.owner, table([
+      { label: "When", render: (t) => UI.whenCell(t.created_at) }, { label: "Kind", key: "kind" },
       { label: "Amount", num: true, render: (t) => money(t.amount_minor, account.minor_unit_digits) }, { label: "Balance after", num: true, render: (t) => money(t.balance_after_minor, account.minor_unit_digits) },
-    ], data.transactions, "No transactions yet.")).querySelector(".modal").style.maxWidth = "760px";
+    ], data.transactions, "No transactions yet."));
   }
 
   UI.app({
     title: "Client portal", storageKey: "portal-key", tokenLabel: "API key (bk_test_… or bk_live_…)",
+    tagline: "Your bank, through an API",
+    points: ["Customers, accounts and payouts in one place", "Test safely with a simulated bank", "Signed webhooks tell your server what happened"],
     check: async (api) => { me = await api.get("/v1/me"); },
     headerExtra: async () => me ? h("span", { class: "badge " + (me.livemode ? "live" : "test"), text: me.livemode ? "LIVE" : "TEST" }) : null,
     pages,
