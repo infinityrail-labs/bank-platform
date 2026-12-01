@@ -83,11 +83,15 @@ Not built (next slices): **card issuing** (virtual/physical cards, authorisation
 
 Known limits by design: every money move briefly locks the chain head, so writes run one at a time (fine for thousands per minute, not for huge scale); the routing circuit breaker and rate limits are per server instance; transfer events are sent after the transfer commits rather than inside it; webhook host names are checked at delivery time (strong, but an egress proxy is the complete defence against DNS rebinding).
 
+## Learn the code
+The **developer handbook** (written so a newcomer can follow it: layers, every module, the database in plain words, a glossary, recipes for changing things, and live code statistics) is in the **bank-docs** repo: `developer/README.md`. Tutorials for customers, companies and bank staff are in its `guides/` folder.
+
 ## Related repositories
 | Repo | What it is |
 |---|---|
 | **bank-platform** (this one) | The Rust service, database migrations, `openapi.yaml` (the API contract), the operator and client web consoles in `ui/` (served by the service itself), `ops/` monitoring, `scripts/` backups, docs. |
 | **bank-sdks** | Python, JavaScript and Dart clients for companies integrating the API. |
+| **bank-docs** | Pictures, demo videos, tutorials and the developer handbook. |
 | **bank-app** | The customer app in Flutter (Android, iOS, web, Windows, macOS, Linux). It talks to this service over HTTPS. |
 
 `ui/`, `ops/` and `scripts/` stay here on purpose: the service embeds `ui/` at build time, and `docker compose`
