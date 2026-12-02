@@ -71,6 +71,12 @@ integrity failed, service down, high 5xx rate, review queue too long, payouts wa
 failing. There are also **service level objectives** in `ops/slo.yml`: 99.9% of requests are not server errors, and 95% finish
 in under half a second, with a fast-burn alert on the error budget and a slow-requests warning (it uses the new
 `bank_http_request_duration_seconds` histogram). The targets are starting points: agree them with your clients.
+**Central logs:** the same `--profile ops` starts Loki and Promtail. Promtail reads the containers' log files (read-only;
+it never touches the Docker socket) and ships them to Loki, which keeps 31 days on local disk. In Grafana open
+Explore, pick Loki, and try `{job="docker", level="ERROR"}` or `{job="docker"} | json | request_id="..."` (every
+response carries an `x-request-id`). Only the app's own fields are indexed as labels; the app never logs bodies, headers,
+passwords or tokens. One copy on local disk is a pilot setup: for real money use object storage, several copies, and
+access control on who may read logs.
 Still your job: connect Alertmanager to a person who can wake up (`ops/alertmanager.yml` has PagerDuty and email
 examples to copy; until then alerts go to a plain webhook that may reach nobody), and collect the JSON logs in one place.
 

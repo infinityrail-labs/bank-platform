@@ -2,6 +2,9 @@
 
 Everything an administrator does is recorded in the audit log (`GET /admin/audit`) BEFORE it happens.
 
+## Find what happened to one request
+Every response has an `x-request-id` header and every log line for that request carries the same id. With the `ops` profile running, open Grafana > Explore > Loki and search `{job="docker"} | json | request_id="<the id>"`. Without it: `docker compose logs app | grep <the id>`.
+
 ## Alerts to set up (from `GET /metrics`)
 | Alert | Meaning | First action |
 |---|---|---|

@@ -106,6 +106,27 @@ services:
     depends_on: [prometheus]
     restart: unless-stopped
 
+  loki:
+    profiles: [ops]
+    image: grafana/loki:3.2.0
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./ops/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    restart: unless-stopped
+    # Not published: only Grafana and Promtail reach it.
+
+  promtail:
+    profiles: [ops]
+    image: grafana/promtail:3.2.0
+    command: ["-config.file=/etc/promtail/promtail.yml"]
+    volumes:
+      - ./ops/promtail.yml:/etc/promtail/promtail.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - promtail_positions:/positions
+    depends_on: [loki]
+    restart: unless-stopped
+
   caddy:
     image: caddy:2
     depends_on: [app]
@@ -150,3 +171,5 @@ volumes:
   backups:
   prometheus_data:
   grafana_data:
+  loki_data:
+  promtail_positions:

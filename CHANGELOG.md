@@ -5,6 +5,7 @@ All notable changes to this repository are written here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Central logs: Loki and Promtail in the `ops` profile (31 days, label `level`), and a Loki data source in Grafana. Checked end to end with a test container.
 - A request-latency histogram (`bank_http_request_duration_seconds`) and service level objectives with error-budget alerts (`ops/slo.yml`); Alertmanager routing examples for PagerDuty and email, and an inhibit rule so a down service does not also page for everything else.
 - `tools/notify-gateway`: a tested reference email gateway for `NOTIFY_URL`.
 

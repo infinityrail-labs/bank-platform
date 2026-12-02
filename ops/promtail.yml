@@ -1,0 +1,26 @@
+# Promtail: reads every container's log file and ships it to Loki. It never touches the Docker socket: it only reads
+# the log files (mounted read-only). The app writes JSON logs (LOG_FORMAT=json), so we pull out a few fields as
+# labels to filter by. Request bodies, headers, passwords and tokens are never logged by the app.
+server:
+  http_listen_port: 9080
+  log_level: warn
+positions:
+  filename: /positions/positions.yaml
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: containers
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: docker
+          __path__: /var/lib/docker/containers/*/*-json.log
+    pipeline_stages:
+      - docker: {}                       # unwrap Docker's own JSON envelope
+      - json:                            # then read the app's JSON line, if it is one
+          expressions:
+            level: level
+            route: fields.route
+            status: fields.status
+      - labels:
+          level:
