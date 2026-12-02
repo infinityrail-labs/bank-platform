@@ -1,0 +1,38 @@
+# Service level objectives, written down so "is it healthy?" has an answer.
+#   Availability: 99.9% of requests are NOT server errors (5xx), measured over 30 days.
+#   Speed:        95% of requests finish in under 0.5 seconds.
+# These are starting targets: change them to what you and your clients agree on.
+groups:
+  - name: bank-slo-recording
+    rules:
+      - record: bank:error_ratio:rate5m
+        expr: |
+          sum(rate(bank_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(bank_http_requests_total[5m])), 1)
+      - record: bank:error_ratio:rate1h
+        expr: |
+          sum(rate(bank_http_requests_total{status=~"5.."}[1h]))
+            / clamp_min(sum(rate(bank_http_requests_total[1h])), 1)
+      - record: bank:slow_ratio:rate5m
+        # share of requests slower than 0.5 s
+        expr: |
+          1 - (sum(rate(bank_http_request_duration_seconds_bucket{le="0.5"}[5m]))
+                 / clamp_min(sum(rate(bank_http_request_duration_seconds_count[5m])), 0.001))
+  - name: bank-slo-alerts
+    rules:
+      - alert: ErrorBudgetBurningFast
+        # 14.4x the allowed error rate over BOTH 5 minutes and 1 hour: at this speed a 30-day budget is gone in about 2 days.
+        expr: bank:error_ratio:rate5m > (14.4 * 0.001) and bank:error_ratio:rate1h > (14.4 * 0.001)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Server errors are using up the 30-day error budget about 14 times too fast"
+          action: "Look at the JSON logs for level=ERROR. RUNBOOK: High error rate."
+      - alert: RequestsTooSlow
+        # more than 5% of requests slower than 0.5 s for 15 minutes
+        expr: bank:slow_ratio:rate5m > 0.05
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5% of requests take longer than half a second"
+          action: "Check database load and slow queries; look at latency_ms in the JSON logs."

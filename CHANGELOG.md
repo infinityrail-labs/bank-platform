@@ -4,6 +4,10 @@ All notable changes to this repository are written here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- A request-latency histogram (`bank_http_request_duration_seconds`) and service level objectives with error-budget alerts (`ops/slo.yml`); Alertmanager routing examples for PagerDuty and email, and an inhibit rule so a down service does not also page for everything else.
+- `tools/notify-gateway`: a tested reference email gateway for `NOTIFY_URL`.
+
 ### Changed
 - Upgraded to **axum 0.8** and **sqlx 0.9**, and `sha2`, `hmac` and `sha1` together. Path parameters are now written `{id}` (the Prometheus `route` label changes from `/accounts/:id` to `/accounts/{id}`: update any dashboard that matched the old text). The 23 queries that build SQL text from column lists were each audited (only compile-time constants are inserted; every user value is a bound parameter) and marked with `AssertSqlSafe`.
 - The `rsa` advisory exception was dropped from `.cargo/audit.toml`: it is no longer in the dependency tree.

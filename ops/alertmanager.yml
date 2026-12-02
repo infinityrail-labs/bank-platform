@@ -8,8 +8,35 @@ route:
     - matchers: [severity="critical"]
       receiver: team
       repeat_interval: 1h
+# While the bank is down, every other alert is noise: say only the important one.
+inhibit_rules:
+  - source_matchers: [alertname="BankDown"]
+    target_matchers: [severity=~"warning|critical"]
+    equal: []
+    # BankDown itself is not suppressed because it does not match itself as a target (same alert).
 receivers:
   - name: team
     webhook_configs:
       - url_file: /run/secrets/alert_webhook_url
         send_resolved: true
+
+# --- Real paging: copy ONE of these into `receivers` and point the routes at it. -----------------------------------
+# Until you do, alerts go to a generic webhook only, which may land in nobody's phone.
+#
+# PagerDuty (needs a service integration key in ./secrets/pagerduty_key):
+#   - name: oncall
+#     pagerduty_configs:
+#       - routing_key_file: /run/secrets/pagerduty_key
+#         send_resolved: true
+#
+# Email (needs an SMTP account; set smarthost, auth_username, and auth_password_file under `global:`):
+#   - name: oncall
+#     email_configs:
+#       - to: oncall@example.com
+#         send_resolved: true
+#
+# Then route critical alerts to it:
+#   routes:
+#     - matchers: [severity="critical"]
+#       receiver: oncall
+#       repeat_interval: 1h

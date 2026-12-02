@@ -46,12 +46,21 @@ Set `NOTIFY_URL` to an endpoint you control. For each message we `POST` `{"chann
 optional bearer token. That endpoint can call any email or SMS company. With no `NOTIFY_URL` the codes are written
 to the server log, which is only acceptable on your laptop.
 
+### A ready-made gateway for email
+`tools/notify-gateway/gateway.py` is a small reference service (Python standard library only, 8 tests) that receives the
+JSON above and sends it as an email through your SMTP account. Run it on a private network with `GATEWAY_TOKEN` set,
+point `NOTIFY_URL` at it and put the same token in `NOTIFY_TOKEN`. It handles only the `email` channel; SMS needs a
+provider and its own gateway behind the same JSON shape. For real volume use your mail company's API instead.
+
 ## Watching it
 
 `docker compose --profile ops up -d` starts Prometheus, Alertmanager and Grafana with these alerts: ledger
 integrity failed, service down, high 5xx rate, review queue too long, payouts waiting for a person, webhooks
-failing. Still your job: send alerts to a person who can wake up (Alertmanager receivers), collect the JSON logs in
-one place, and agree on targets (for example: 99.9% of requests succeed, 95% finish in under half a second).
+failing. There are also **service level objectives** in `ops/slo.yml`: 99.9% of requests are not server errors, and 95% finish
+in under half a second, with a fast-burn alert on the error budget and a slow-requests warning (it uses the new
+`bank_http_request_duration_seconds` histogram). The targets are starting points: agree them with your clients.
+Still your job: connect Alertmanager to a person who can wake up (`ops/alertmanager.yml` has PagerDuty and email
+examples to copy; until then alerts go to a plain webhook that may reach nobody), and collect the JSON logs in one place.
 
 ## Load testing
 

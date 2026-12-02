@@ -40,6 +40,7 @@ pub(super) async fn observe(State(state): State<AppState>, request: Request, nex
 
     let status = response.status().as_u16();
     state.metrics.request(&route, status);
+    state.metrics.latency(started.elapsed().as_secs_f64());
     if let Ok(value) = HeaderValue::from_str(&request_id) {
         response.headers_mut().insert("x-request-id", value);
     }

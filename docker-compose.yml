@@ -76,6 +76,7 @@ services:
     volumes:
       - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./ops/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./ops/slo.yml:/etc/prometheus/slo.yml:ro
       - prometheus_data:/prometheus
     secrets: [admin_token]
     ports: ["127.0.0.1:9090:9090"]
