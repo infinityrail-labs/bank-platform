@@ -2,6 +2,26 @@
 
 Everything an administrator does is recorded in the audit log (`GET /admin/audit`) BEFORE it happens.
 
+## Operators and roles (who may do what)
+Give each clerk their own key instead of sharing `ADMIN_TOKEN`. Only an `admin` (or the owner's `ADMIN_TOKEN`) can do this.
+```bash
+# create: the token is in the answer ONCE (copy it now; only its hash is stored)
+curl -X POST $BASE/admin/operators -H "Authorization: Bearer $ADMIN_TOKEN" -H 'content-type: application/json' \
+  -d '{"name":"Hari Kumar","role":"finance"}'
+curl $BASE/admin/operators      -H "Authorization: Bearer $ADMIN_TOKEN"        # list (never shows tokens)
+curl -X POST $BASE/admin/operators/<id>/disable -H "Authorization: Bearer $ADMIN_TOKEN"   # takes effect at once
+curl $BASE/admin/me             -H "Authorization: Bearer <an operator token>"  # who am I, what role
+```
+| Role | May |
+|---|---|
+| `viewer` | look: overview, review queue, audit log, ledger check, clients, rails, metrics |
+| `support` | viewer, plus freeze and unfreeze accounts |
+| `finance` | viewer, plus money decisions: card refunds, review resolutions, receivables, disputes, settlements |
+| `admin` | everything, including clients and keys, deposits, exchange rates, rails routes and managing operators |
+A role that is too weak gets `403`; an unknown or switched-off key gets `401`. The audit log names the operator
+(`operator:Hari Kumar:1a2b3c4d`). Keep `ADMIN_TOKEN` in a safe place as the owner's break-glass key, and rotate it when
+someone who knew it leaves. There is **no** two-person approval yet: one `finance` operator can approve a refund alone.
+
 ## Find what happened to one request
 Every response has an `x-request-id` header and every log line for that request carries the same id. With the `ops` profile running, open Grafana > Explore > Loki and search `{job="docker"} | json | request_id="<the id>"`. Without it: `docker compose logs app | grep <the id>`.
 

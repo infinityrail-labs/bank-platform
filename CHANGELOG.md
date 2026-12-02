@@ -5,6 +5,7 @@ All notable changes to this repository are written here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- **Operator accounts with roles** (`viewer`, `support`, `finance`, `admin`, migration 0010): each clerk gets their own token, the audit log names them, a role limits every admin endpoint, and a switched-off operator is refused at once. The owner `ADMIN_TOKEN` keeps working as the `admin` role. New endpoints: `POST/GET /admin/operators`, `POST /admin/operators/{id}/disable`, `GET /admin/me`. 227 tests plus a live run with every role.
 - **Per-customer daily cap** across all of a customer's accounts of one currency (`PUT /v1/customers/{id}/limits`, migration 0009), checked in the money transaction with the customer row locked. Includes a race test.
 - `docs/THREAT_MODEL.md`: threats, what the code does, honest gaps, questions for an independent reviewer.
 - CI also runs the tests on PostgreSQL 19 (the app passes 214+ tests on 17, 18 and 19).

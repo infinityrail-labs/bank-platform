@@ -11,6 +11,7 @@ use axum::{
 use super::caller::admin;
 use super::AppState;
 use crate::errors::BankError;
+use crate::operators::Need;
 
 /// The endpoints of this area.
 pub(super) fn routes() -> Router<AppState> {
@@ -30,7 +31,7 @@ async fn ready(State(state): State<AppState>) -> Result<&'static str, BankError>
 }
 
 async fn metrics_text(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     let mut review_open = 0.0;
     if let Some(c) = &state.cards {
         review_open += c.review_items().await?.len() as f64;

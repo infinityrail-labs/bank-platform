@@ -70,6 +70,7 @@ use uuid::Uuid;
 use crate::bank::{now_secs, HistoryPage};
 use crate::errors::BankError;
 use crate::models::{Account, Cents, TransferReceipt};
+use crate::operators::Need;
 use crate::rails::{RailKind, RouteRule};
 use crate::routes::{admin, audited, bearer, AppState};
 use crate::tenant::{
@@ -581,14 +582,14 @@ async fn create_tenant(
     headers: HeaderMap,
     Json(body): Json<NewTenantBody>,
 ) -> Result<(StatusCode, Json<Tenant>), BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "create_tenant", &body.name, json!({ "webhook_url": body.webhook_url })).await?;
     let tenant = platform(&state)?.create_tenant(&body.name, body.webhook_url.as_deref()).await?;
     Ok((StatusCode::CREATED, Json(tenant)))
 }
 
 async fn list_tenants(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Vec<Tenant>>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     Ok(Json(platform(&state)?.list_tenants().await?))
 }
 
@@ -598,7 +599,7 @@ async fn set_status(
     Path(id): Path<Uuid>,
     Json(body): Json<StatusBody>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "set_tenant_status", &id.to_string(), json!({ "status": body.status })).await?;
     platform(&state)?.set_tenant_status(id, &body.status).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -610,7 +611,7 @@ async fn set_webhook_url(
     Path(id): Path<Uuid>,
     Json(body): Json<WebhookUrlBody>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "set_webhook_url", &id.to_string(), json!({ "url": body.url })).await?;
     platform(&state)?.set_webhook_url(id, body.url.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -622,7 +623,7 @@ async fn create_key(
     Path(id): Path<Uuid>,
     Json(body): Json<NewKeyBody>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "create_api_key", &id.to_string(), json!({ "name": body.name, "mode": body.mode })).await?;
     let (info, key) = platform(&state)?.create_api_key(id, &body.name, body.mode).await?;
     // The key appears in this one response and nowhere else, not even in the audit log.
@@ -634,7 +635,7 @@ async fn list_keys(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Vec<ApiKeyInfo>>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     Ok(Json(platform(&state)?.list_api_keys(id).await?))
 }
 
@@ -643,7 +644,7 @@ async fn revoke_key(
     headers: HeaderMap,
     Path((id, key_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "revoke_api_key", &key_id.to_string(), json!({ "tenant": id })).await?;
     platform(&state)?.revoke_api_key(id, key_id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -654,7 +655,7 @@ async fn rotate_secret(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "rotate_webhook_secret", &id.to_string(), json!({})).await?;
     Ok(Json(json!({ "secret": platform(&state)?.rotate_webhook_secret(id).await? })))
 }
@@ -665,7 +666,7 @@ async fn set_tenant_limits(
     Path(id): Path<Uuid>,
     Json(body): Json<TenantLimits>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "set_tenant_limits", &id.to_string(), json!({ "limits": format!("{body:?}") })).await?;
     platform(&state)?.set_tenant_limits(id, body).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -676,7 +677,7 @@ async fn get_tenant_fees(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<FeeSchedule>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     Ok(Json(platform(&state)?.fee_schedule(id).await?))
 }
 
@@ -686,7 +687,7 @@ async fn set_tenant_fees(
     Path(id): Path<Uuid>,
     Json(body): Json<FeeSchedule>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "set_tenant_fees", &id.to_string(), json!({ "mode": body.mode, "rules": body.rules }))
         .await?;
     platform(&state)?.set_fee_schedule(id, body).await?;
@@ -698,7 +699,7 @@ async fn operator_billing(
     headers: HeaderMap,
     Query(q): Query<PeriodQuery>,
 ) -> Result<Json<Vec<TenantBilling>>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     let (from, to) = period(&q);
     Ok(Json(platform(&state)?.operator_billing(from, to).await?))
 }
@@ -709,7 +710,7 @@ async fn operator_freeze(
     Path(id): Path<Uuid>,
     Json(body): Json<ReasonBody>,
 ) -> Result<Json<Account>, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Support).await?;
     audited(&state, &actor, "freeze_account", &id.to_string(), json!({ "reason": body.reason })).await?;
     Ok(Json(platform(&state)?.operator_set_frozen(id, true, Some(&body.reason)).await?))
 }
@@ -719,13 +720,13 @@ async fn operator_unfreeze(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Account>, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Support).await?;
     audited(&state, &actor, "unfreeze_account", &id.to_string(), json!({})).await?;
     Ok(Json(platform(&state)?.operator_set_frozen(id, false, None).await?))
 }
 
 async fn rails(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Vec<RailStatus>>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     Ok(Json(platform(&state)?.rail_status().await?))
 }
 
@@ -734,7 +735,7 @@ async fn set_route(
     headers: HeaderMap,
     Json(body): Json<RouteBody>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(
         &state,
         &actor,
@@ -756,7 +757,7 @@ async fn set_route(
 }
 
 async fn overview(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Overview>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     Ok(Json(platform(&state)?.overview().await?))
 }
 
@@ -765,6 +766,6 @@ async fn get_tenant(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<TenantSettings>, BankError> {
-    admin(&state, &headers)?;
+    admin(&state, &headers, Need::Read).await?;
     Ok(Json(platform(&state)?.tenant_settings(id).await?))
 }

@@ -25,6 +25,8 @@ pub enum BankError {
     ConfirmationsDisabled,
     BadSignature,
     Unauthorized,
+    /// A valid operator token whose role may not do this.
+    InsufficientRole,
     AdminDisabled,
     SessionNotFound,
     SessionNotPending,
@@ -99,6 +101,7 @@ impl fmt::Display for BankError {
             BankError::ConfirmationsDisabled => "payment confirmations are not enabled on this server",
             BankError::BadSignature => "invalid signature",
             BankError::Unauthorized => "missing or wrong admin token",
+            BankError::InsufficientRole => "your operator role is not allowed to do this",
             BankError::AdminDisabled => "admin endpoints are not enabled on this server",
             BankError::SessionNotFound => "payment session not found",
             BankError::SessionNotPending => "payment session is not pending",
@@ -193,6 +196,7 @@ impl IntoResponse for BankError {
             | BankError::FrozenByOperator
             | BankError::MpinRequired
             | BankError::WrongMpin
+            | BankError::InsufficientRole
             | BankError::KycRequired => StatusCode::FORBIDDEN,
             _ => StatusCode::BAD_REQUEST,
         };

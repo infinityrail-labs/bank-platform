@@ -210,7 +210,7 @@
   }
 
   UI.app({
-    title: "Operator console", storageKey: "operator-token", tokenLabel: "operator (admin) token",
+    title: "Operator console", storageKey: "operator-token", tokenLabel: "operator token",
     tagline: "The bank's control room",
     points: ["See what needs a person, at a glance", "Onboard clients, set limits and fees", "Every action is written to the audit log first"],
     check: (api) => api.get("/admin/overview"), pages,

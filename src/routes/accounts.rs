@@ -17,6 +17,7 @@ use super::AppState;
 use crate::bank::{now_secs, HistoryPage};
 use crate::errors::BankError;
 use crate::models::{Account, Cents, Transaction, TransferReceipt};
+use crate::operators::Need;
 
 /// The endpoints of this area.
 pub(super) fn routes() -> Router<AppState> {
@@ -100,7 +101,7 @@ async fn deposit(
     Path(id): Path<Uuid>,
     Json(body): Json<AmountBody>,
 ) -> Result<Json<Transaction>, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "deposit", &id.to_string(), json!({ "amount_minor": body.amount_minor })).await?;
     Ok(Json(state.bank.deposit(id, body.amount_minor).await?))
 }
@@ -144,7 +145,7 @@ async fn set_rate(
     Path(code): Path<String>,
     Json(body): Json<RateBody>,
 ) -> Result<StatusCode, BankError> {
-    let actor = admin(&state, &headers)?;
+    let actor = admin(&state, &headers, Need::Admin).await?;
     audited(&state, &actor, "set_rate", &code, json!({ "per_usd": body.per_usd })).await?;
     state.bank.set_rate(&code, &body.per_usd).await?;
     Ok(StatusCode::NO_CONTENT)

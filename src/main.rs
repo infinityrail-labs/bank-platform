@@ -67,6 +67,7 @@ mod errors;
 mod metrics;
 mod models;
 mod notify;
+mod operators;
 mod payments;
 mod rails;
 mod ratelimit;
