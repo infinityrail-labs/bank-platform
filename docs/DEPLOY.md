@@ -36,6 +36,17 @@
 
 Database changes run automatically when a copy starts, and they only add things, so a rolling update is safe.
 
+## Rotating the two-factor encryption key
+Rotate on a schedule, and at once if the key may have leaked. Nobody is signed out and nobody re-enrols.
+1. Make a new key: `openssl rand -hex 32`.
+2. Set `SECRET_ENCRYPTION_KEY` to the **new** key and `SECRET_ENCRYPTION_KEY_PREVIOUS` to the **old** one. Restart.
+   The log line "two-factor secrets are locked with this key" shows the key id now in use (an id, never the key).
+   Old secrets still open, and each is re-locked with the new key the next time its owner signs in.
+3. Run `bank_backend rotate-secrets` (same environment). It re-locks the rest and prints
+   `re-locked: N, already current: M, failed: 0`. It exits non-zero if any secret could not be opened.
+4. Only when `failed` is 0, remove `SECRET_ENCRYPTION_KEY_PREVIOUS`. Delete the old key from your key manager **after**
+   any backup that was locked with it has expired, or you will not be able to open that backup's secrets.
+
 ## Staging
 
 Run a second copy of everything with its own database and its own secrets, and release to it first. Use the

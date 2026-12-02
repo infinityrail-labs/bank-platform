@@ -191,9 +191,11 @@ impl Auth {
         }
     }
 
-    /// Once a key is set, quietly lock any plain secret the next time it is used. Failure here changes nothing.
-    async fn upgrade_plain_secret(&self, user_id: Uuid, stored: &str, plain: &str) {
-        if self.secrets.is_none() || crate::secretbox::is_locked(stored) {
+    /// Once a key is set, quietly lock any plain secret, and re-lock any secret that an old key or the old format
+    /// locked, the next time it is used. Failure here changes nothing (the old text still opens).
+    async fn refresh_secret(&self, user_id: Uuid, stored: &str, plain: &str) {
+        let Some(secrets) = &self.secrets else { return };
+        if secrets.is_current(stored) {
             return;
         }
         let _ = sqlx::query("UPDATE users SET totp_secret = $3 WHERE id = $1 AND totp_secret = $2")
@@ -202,6 +204,37 @@ impl Auth {
             .bind(self.lock_secret(user_id, plain))
             .execute(&self.pool)
             .await;
+    }
+
+    /// Re-lock EVERY two-factor secret with the current key (used by `bank_backend rotate-secrets`). Returns how many
+    /// were re-locked, how many were already current, and how many could not be opened (wrong or missing old key).
+    pub async fn rotate_two_factor_secrets(&self) -> Result<(u64, u64, u64), BankError> {
+        let Some(secrets) = &self.secrets else { return Err(BankError::Internal) };
+        let rows = sqlx::query("SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL")
+            .fetch_all(&self.pool)
+            .await?;
+        let (mut rotated, mut current, mut failed) = (0u64, 0u64, 0u64);
+        for row in rows {
+            let id: Uuid = row.try_get("id")?;
+            let stored: String = row.try_get("totp_secret")?;
+            if secrets.is_current(&stored) {
+                current += 1;
+                continue;
+            }
+            match self.unlock_secret(id, &stored) {
+                Ok(plain) => {
+                    let moved = sqlx::query("UPDATE users SET totp_secret = $3 WHERE id = $1 AND totp_secret = $2")
+                        .bind(id)
+                        .bind(&stored)
+                        .bind(self.lock_secret(id, &plain))
+                        .execute(&self.pool)
+                        .await?;
+                    rotated += moved.rows_affected();
+                }
+                Err(_) => failed += 1,
+            }
+        }
+        Ok((rotated, current, failed))
     }
 
     /// Step 1: make a secret. Nothing changes for sign-in until the first code is confirmed.
@@ -338,7 +371,7 @@ impl Auth {
             .flatten();
         let Some(stored) = secret else { return Ok(false) };
         let secret = self.unlock_secret(user_id, &stored)?;
-        self.upgrade_plain_secret(user_id, &stored, &secret).await;
+        self.refresh_secret(user_id, &stored, &secret).await;
         let bytes = base32_decode(&secret).ok_or(BankError::Internal)?;
         if let Some(step) = match_step(&bytes, code, now) {
             // Accept a step only if it is newer than the last one used.
@@ -572,7 +605,7 @@ mod tests {
         let id = user(&auth).await;
         let setup = auth.two_factor_setup(id).await.unwrap();
         let in_db = stored_secret(&auth, id).await;
-        assert!(in_db.starts_with("enc1:"), "the column holds locked text");
+        assert!(in_db.starts_with("enc2:"), "the column holds locked text");
         assert!(!in_db.contains(&setup.secret), "the real secret is not in the database");
 
         // The person's authenticator app knows the real secret, so it makes the right code.
@@ -605,7 +638,68 @@ mod tests {
         };
         let fresh = totp_code(&base32_decode(&setup.secret).unwrap(), (NOW + 100) / 30, 6);
         auth.login_two_factor(&mfa_token, &fresh, NOW + 100).await.unwrap();
-        assert!(stored_secret(&auth, id).await.starts_with("enc1:"), "upgraded after use");
+        assert!(stored_secret(&auth, id).await.starts_with("enc2:"), "upgraded after use");
+    }
+
+    #[sqlx::test]
+    async fn rotating_the_key_relocks_every_secret_and_nobody_is_locked_out(pool: PgPool) {
+        use crate::secretbox::SecretBox;
+        let old_key = TEST_KEY;
+        let new_key = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+        let old = Auth::new(pool.clone()).unwrap().with_secret_box(SecretBox::from_hex(old_key).unwrap());
+        let id = user(&old).await;
+        let setup = old.two_factor_setup(id).await.unwrap();
+        let code = totp_code(&base32_decode(&setup.secret).unwrap(), NOW / 30, 6);
+        old.two_factor_enable(id, &code, NOW).await.unwrap();
+        let before = stored_secret(&old, id).await;
+
+        // New key current, old key kept only to unlock. Sign-in still works.
+        let rotating =
+            Auth::new(pool.clone()).unwrap().with_secret_box(SecretBox::with_previous(new_key, &[old_key]).unwrap());
+        let LoginOutcome::Mfa { mfa_token, .. } =
+            rotating.login_step("a@example.com", PASSWORD, NOW + 100).await.unwrap()
+        else {
+            panic!()
+        };
+        let fresh = totp_code(&base32_decode(&setup.secret).unwrap(), (NOW + 100) / 30, 6);
+        rotating.login_two_factor(&mfa_token, &fresh, NOW + 100).await.unwrap();
+        let after_use = stored_secret(&rotating, id).await;
+        assert_ne!(before, after_use, "re-locked with the new key as a side effect of signing in");
+
+        // The bulk command finds nothing left to do, and the old key can now be dropped.
+        assert_eq!(rotating.rotate_two_factor_secrets().await.unwrap(), (0, 1, 0));
+        let finished = Auth::new(pool.clone()).unwrap().with_secret_box(SecretBox::from_hex(new_key).unwrap());
+        let LoginOutcome::Mfa { mfa_token, .. } =
+            finished.login_step("a@example.com", PASSWORD, NOW + 200).await.unwrap()
+        else {
+            panic!()
+        };
+        let again = totp_code(&base32_decode(&setup.secret).unwrap(), (NOW + 200) / 30, 6);
+        finished.login_two_factor(&mfa_token, &again, NOW + 200).await.unwrap();
+    }
+
+    #[sqlx::test]
+    async fn the_rotate_command_relocks_secrets_that_were_not_used_and_counts_the_unopenable(pool: PgPool) {
+        use crate::secretbox::SecretBox;
+        let old_key = TEST_KEY;
+        let new_key = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+        let old = Auth::new(pool.clone()).unwrap().with_secret_box(SecretBox::from_hex(old_key).unwrap());
+        let id = user(&old).await;
+        old.two_factor_setup(id).await.unwrap(); // a locked secret nobody has signed in with since
+
+        let rotating =
+            Auth::new(pool.clone()).unwrap().with_secret_box(SecretBox::with_previous(new_key, &[old_key]).unwrap());
+        assert_eq!(rotating.rotate_two_factor_secrets().await.unwrap(), (1, 0, 0));
+        assert_eq!(
+            rotating.rotate_two_factor_secrets().await.unwrap(),
+            (0, 1, 0),
+            "running it twice does nothing more"
+        );
+
+        // A box that has neither key reports the secret as unopenable instead of touching it.
+        let stranger =
+            Auth::new(pool).unwrap().with_secret_box(SecretBox::from_hex(&TEST_KEY.replace('0', "2")).unwrap());
+        assert_eq!(stranger.rotate_two_factor_secrets().await.unwrap(), (0, 0, 1));
     }
 
     #[sqlx::test]

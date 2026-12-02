@@ -26,6 +26,7 @@
 //!   bank_backend               run the server
 //!   bank_backend verify        read-only integrity check of the ledger (used by the restore drill);
 //!                              prints the result as JSON, exit code 1 if anything is wrong
+//!   bank_backend rotate-secrets re-lock every two-factor secret with the current SECRET_ENCRYPTION_KEY (see secretbox.rs)
 //!   bank_backend healthcheck   exit 0 if the local server answers /health (used by Docker)
 //!
 //! Settings (environment variables). Any secret can instead be put in a file and given as
@@ -49,6 +50,7 @@
 //!   RAZORPAY_API_BASE     provider API address                (default https://api.razorpay.com)
 //!   CONFIRMATION_SECRET   shared HMAC secret, 32+ chars       (confirmations are off if unset)
 //!   ADMIN_TOKEN           admin bearer token, 32+ chars       (admin endpoints are off if unset)
+//!   SECRET_ENCRYPTION_KEY_PREVIOUS  older key(s), comma-separated, kept only to unlock during a rotation
 //!   SECRET_ENCRYPTION_KEY 64 hex characters (32 bytes): locks two-factor secrets in the database; unset = plain text
 //!   NOTIFY_URL            where password-reset messages are POSTed (and NOTIFY_TOKEN, an optional bearer token);
 //!                         unset = messages only go to the log, for development
@@ -187,12 +189,48 @@ async fn healthcheck_command() -> ! {
     std::process::exit(if healthy { 0 } else { 1 });
 }
 
+/// `SECRET_ENCRYPTION_KEY` locks new secrets. `SECRET_ENCRYPTION_KEY_PREVIOUS` (comma-separated, may be empty) holds
+/// older keys that may still be needed to unlock secrets during a rotation.
+fn secret_box_from_env() -> Option<secretbox::SecretBox> {
+    let current = secret("SECRET_ENCRYPTION_KEY")?;
+    let previous_text = secret("SECRET_ENCRYPTION_KEY_PREVIOUS").unwrap_or_default();
+    let previous: Vec<&str> = previous_text.split(',').map(str::trim).filter(|k| !k.is_empty()).collect();
+    Some(
+        secretbox::SecretBox::with_previous(&current, &previous)
+            .unwrap_or_else(|e| fail(format!("an encryption key {e} (make one with: openssl rand -hex 32)"))),
+    )
+}
+
+/// `bank_backend rotate-secrets`: re-lock every two-factor secret with the current key, then print the counts.
+/// Run it after changing `SECRET_ENCRYPTION_KEY` (and keeping the old key in `..._PREVIOUS`). When it reports
+/// `failed: 0` you may drop the old key.
+async fn rotate_secrets_command() -> ! {
+    let secrets = secret_box_from_env().unwrap_or_else(|| fail("SECRET_ENCRYPTION_KEY is required".into()));
+    let url = env("DATABASE_URL").unwrap_or_else(|| fail("DATABASE_URL is required".into()));
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&url)
+        .await
+        .unwrap_or_else(|e| fail(format!("could not connect: {e}")));
+    let auth = auth::Auth::new(pool).unwrap_or_else(|e| fail(format!("could not start: {e}"))).with_secret_box(secrets);
+    match auth.rotate_two_factor_secrets().await {
+        Ok((rotated, already_current, failed)) => {
+            println!("re-locked: {rotated}, already current: {already_current}, failed: {failed}");
+            std::process::exit(if failed == 0 { 0 } else { 1 });
+        }
+        Err(e) => fail(format!("rotation failed: {e}")),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("verify") => verify_command().await,
         Some("healthcheck") => healthcheck_command().await,
-        Some(other) => fail(format!("unknown command {other:?}; use no argument, `verify` or `healthcheck`")),
+        Some("rotate-secrets") => rotate_secrets_command().await,
+        Some(other) => {
+            fail(format!("unknown command {other:?}; use no argument, `verify`, `healthcheck` or `rotate-secrets`"))
+        }
         None => {}
     }
 
@@ -222,10 +260,9 @@ async fn main() {
 
     let bank = bank::Bank::new(pool.clone()).await.unwrap_or_else(|e| fail(format!("could not start the bank: {e}")));
     let mut auth = auth::Auth::new(pool.clone()).unwrap_or_else(|e| fail(format!("could not start login: {e}")));
-    match secret("SECRET_ENCRYPTION_KEY") {
-        Some(key) => {
-            let secrets = secretbox::SecretBox::from_hex(&key)
-                .unwrap_or_else(|e| fail(format!("SECRET_ENCRYPTION_KEY {e} (make one with: openssl rand -hex 32)")));
+    match secret_box_from_env() {
+        Some(secrets) => {
+            tracing::info!(key_id = secrets.current_id(), "two-factor secrets are locked with this key");
             auth = auth.with_secret_box(secrets);
         }
         None => tracing::warn!(
