@@ -49,6 +49,7 @@
 //!   RAZORPAY_API_BASE     provider API address                (default https://api.razorpay.com)
 //!   CONFIRMATION_SECRET   shared HMAC secret, 32+ chars       (confirmations are off if unset)
 //!   ADMIN_TOKEN           admin bearer token, 32+ chars       (admin endpoints are off if unset)
+//!   SECRET_ENCRYPTION_KEY 64 hex characters (32 bytes): locks two-factor secrets in the database; unset = plain text
 //!   NOTIFY_URL            where password-reset messages are POSTed (and NOTIFY_TOKEN, an optional bearer token);
 //!                         unset = messages only go to the log, for development
 
@@ -71,6 +72,7 @@ mod receivables;
 mod reset;
 mod review;
 mod routes;
+mod secretbox;
 mod security;
 mod tenant;
 #[cfg(test)]
@@ -219,7 +221,17 @@ async fn main() {
     sqlx::migrate!().run(&pool).await.unwrap_or_else(|e| fail(format!("database migration failed: {e}")));
 
     let bank = bank::Bank::new(pool.clone()).await.unwrap_or_else(|e| fail(format!("could not start the bank: {e}")));
-    let auth = auth::Auth::new(pool.clone()).unwrap_or_else(|e| fail(format!("could not start login: {e}")));
+    let mut auth = auth::Auth::new(pool.clone()).unwrap_or_else(|e| fail(format!("could not start login: {e}")));
+    match secret("SECRET_ENCRYPTION_KEY") {
+        Some(key) => {
+            let secrets = secretbox::SecretBox::from_hex(&key)
+                .unwrap_or_else(|e| fail(format!("SECRET_ENCRYPTION_KEY {e} (make one with: openssl rand -hex 32)")));
+            auth = auth.with_secret_box(secrets);
+        }
+        None => tracing::warn!(
+            "SECRET_ENCRYPTION_KEY is not set: two-factor secrets are stored as plain text in the database"
+        ),
+    }
     let metrics = Arc::new(Metrics::new());
 
     // Never start on top of a ledger that fails its own integrity check.

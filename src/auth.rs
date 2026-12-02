@@ -50,11 +50,24 @@ pub struct Auth {
     dummy_hash: String,
     /// email -> (failures, time of first failure in the window). Per server instance.
     failures: Mutex<HashMap<String, (u32, u64)>>,
+    /// Locks two-factor secrets before they reach the database. None = stored as plain text (development).
+    pub(crate) secrets: Option<crate::secretbox::SecretBox>,
 }
 
 impl Auth {
     pub fn new(pool: PgPool) -> Result<Auth, BankError> {
-        Ok(Auth { pool, dummy_hash: hash_password("not-a-real-password")?, failures: Mutex::new(HashMap::new()) })
+        Ok(Auth {
+            pool,
+            dummy_hash: hash_password("not-a-real-password")?,
+            failures: Mutex::new(HashMap::new()),
+            secrets: None,
+        })
+    }
+
+    /// Turn on locking of two-factor secrets (see `secretbox.rs`).
+    pub fn with_secret_box(mut self, secrets: crate::secretbox::SecretBox) -> Auth {
+        self.secrets = Some(secrets);
+        self
     }
 
     pub async fn register(&self, email: &str, password: &str, now: u64) -> Result<User, BankError> {

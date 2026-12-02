@@ -21,6 +21,7 @@ tracing = "0.1"                                     # structured logs
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "env-filter", "ansi"] }
 sha1 = "0.11"                                         # one-time codes for two-factor sign-in (RFC 6238)
 argon2 = "0.5"                                        # password hashing (Argon2id)
+aes-gcm = "0.10"                                         # locks two-factor secrets in the database (AES-256-GCM)
 rand_core = { version = "0.6", features = ["getrandom"] }   # random numbers from the operating system
 
 # Password hashing is slow without optimisation; keep tests quick.

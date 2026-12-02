@@ -22,6 +22,7 @@
      --from-literal=admin_token="$(openssl rand -hex 32)" \
      --from-literal=confirmation_secret="$(openssl rand -hex 32)" \
      --from-literal=platform_master_key="$(openssl rand -hex 32)" \
+     --from-literal=secret_encryption_key="$(openssl rand -hex 32)" \
      --from-literal=notify_url='https://your-message-gateway.example/send' \
      --from-literal=notify_token='...'
    ```

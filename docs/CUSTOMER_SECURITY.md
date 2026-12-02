@@ -35,8 +35,11 @@ background, and when it is opened with a saved session.
 
 ## Limits (honest)
 - A 6-digit PIN is weak on its own; the lockout is the protection. Do not treat it as a replacement for two-factor.
-- TOTP secrets are stored as text in the database, not encrypted per column. Protect the database and its backups
-  (or add column encryption with a managed key).
+- TOTP secrets are locked with AES-256-GCM when `SECRET_ENCRYPTION_KEY` is set (each secret has its own nonce and is
+  tied to its user id). With no key they are plain text, and the server warns at start-up. Old plain secrets keep
+  working and are locked the next time they are used. Keep the key apart from the database backups: losing it means
+  people must set two-factor up again; a leaked key plus a leaked database makes the secrets readable. This is an
+  application-held key, not a hardware-protected one; moving it into a key manager (KMS/HSM) is still to do.
 - The MPIN lock screen is a gate in the app; the server enforces the MPIN only for money-moving calls.
 - Password reset by emailed code **is** built (`/auth/password-reset/request` and `/confirm`): 6 digits, 10 minutes, 5 tries,
   one request per minute, the same answer whether or not the email exists, and every session ends when it succeeds.

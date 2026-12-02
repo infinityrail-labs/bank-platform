@@ -163,6 +163,47 @@ impl Auth {
 
     // ---------- two-factor ----------
 
+    /// What goes into the `totp_secret` column: locked text when a key is set, otherwise the plain secret.
+    fn lock_secret(&self, user_id: Uuid, plain: &str) -> String {
+        match &self.secrets {
+            Some(b) => b.seal(user_id.as_bytes(), plain),
+            None => plain.to_string(),
+        }
+    }
+
+    /// The reverse. Older plain secrets still work (so turning the key on does not lock anyone out), but a locked
+    /// secret without the key, or with the wrong one, is an internal error: it must never be guessed around.
+    fn unlock_secret(&self, user_id: Uuid, stored: &str) -> Result<String, BankError> {
+        if !crate::secretbox::is_locked(stored) {
+            return Ok(stored.to_string());
+        }
+        match &self.secrets {
+            Some(b) => b.open(user_id.as_bytes(), stored).ok_or_else(|| {
+                tracing::error!(
+                    "a two-factor secret could not be unlocked: wrong SECRET_ENCRYPTION_KEY, or damaged data"
+                );
+                BankError::Internal
+            }),
+            None => {
+                tracing::error!("a two-factor secret is locked but SECRET_ENCRYPTION_KEY is not set");
+                Err(BankError::Internal)
+            }
+        }
+    }
+
+    /// Once a key is set, quietly lock any plain secret the next time it is used. Failure here changes nothing.
+    async fn upgrade_plain_secret(&self, user_id: Uuid, stored: &str, plain: &str) {
+        if self.secrets.is_none() || crate::secretbox::is_locked(stored) {
+            return;
+        }
+        let _ = sqlx::query("UPDATE users SET totp_secret = $3 WHERE id = $1 AND totp_secret = $2")
+            .bind(user_id)
+            .bind(stored)
+            .bind(self.lock_secret(user_id, plain))
+            .execute(&self.pool)
+            .await;
+    }
+
     /// Step 1: make a secret. Nothing changes for sign-in until the first code is confirmed.
     pub async fn two_factor_setup(&self, user_id: Uuid) -> Result<TwoFactorSetup, BankError> {
         let row = sqlx::query("SELECT email, totp_enabled FROM users WHERE id = $1")
@@ -179,7 +220,7 @@ impl Auth {
         let secret = base32_encode(&bytes);
         sqlx::query("UPDATE users SET totp_secret = $2 WHERE id = $1")
             .bind(user_id)
-            .bind(&secret)
+            .bind(self.lock_secret(user_id, &secret))
             .execute(&self.pool)
             .await?;
         let otpauth_uri = format!(
@@ -199,7 +240,8 @@ impl Auth {
         if row.try_get::<bool, _>("totp_enabled")? {
             return Err(BankError::TwoFactorAlreadyOn);
         }
-        let secret: String = row.try_get::<Option<String>, _>("totp_secret")?.ok_or(BankError::TwoFactorNotSetUp)?;
+        let stored: String = row.try_get::<Option<String>, _>("totp_secret")?.ok_or(BankError::TwoFactorNotSetUp)?;
+        let secret = self.unlock_secret(user_id, &stored)?;
         let bytes = base32_decode(&secret).ok_or(BankError::Internal)?;
         let step = match_step(&bytes, code, now).ok_or(BankError::InvalidCode)?;
 
@@ -294,7 +336,9 @@ impl Auth {
             .fetch_optional(&self.pool)
             .await?
             .flatten();
-        let Some(secret) = secret else { return Ok(false) };
+        let Some(stored) = secret else { return Ok(false) };
+        let secret = self.unlock_secret(user_id, &stored)?;
+        self.upgrade_plain_secret(user_id, &stored, &secret).await;
         let bytes = base32_decode(&secret).ok_or(BankError::Internal)?;
         if let Some(step) = match_step(&bytes, code, now) {
             // Accept a step only if it is newer than the last one used.
@@ -514,6 +558,80 @@ mod tests {
             BankError::InvalidCode,
             "same 30-second code twice"
         );
+    }
+
+    const TEST_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    async fn stored_secret(auth: &Auth, id: Uuid) -> String {
+        sqlx::query_scalar("SELECT totp_secret FROM users WHERE id = $1").bind(id).fetch_one(&auth.pool).await.unwrap()
+    }
+
+    #[sqlx::test]
+    async fn two_factor_secrets_are_locked_in_the_database_and_still_work(pool: PgPool) {
+        let auth = Auth::new(pool).unwrap().with_secret_box(crate::secretbox::SecretBox::from_hex(TEST_KEY).unwrap());
+        let id = user(&auth).await;
+        let setup = auth.two_factor_setup(id).await.unwrap();
+        let in_db = stored_secret(&auth, id).await;
+        assert!(in_db.starts_with("enc1:"), "the column holds locked text");
+        assert!(!in_db.contains(&setup.secret), "the real secret is not in the database");
+
+        // The person's authenticator app knows the real secret, so it makes the right code.
+        let code = totp_code(&base32_decode(&setup.secret).unwrap(), NOW / 30, 6);
+        auth.two_factor_enable(id, &code, NOW).await.unwrap();
+        let LoginOutcome::Mfa { mfa_token, .. } = auth.login_step("a@example.com", PASSWORD, NOW + 100).await.unwrap()
+        else {
+            panic!("expected a challenge")
+        };
+        let fresh = totp_code(&base32_decode(&setup.secret).unwrap(), (NOW + 100) / 30, 6);
+        let session = auth.login_two_factor(&mfa_token, &fresh, NOW + 100).await.unwrap();
+        assert_eq!(auth.authenticate(&session.token, NOW + 101).await.unwrap(), id);
+    }
+
+    #[sqlx::test]
+    async fn turning_the_key_on_does_not_lock_out_existing_people_and_upgrades_their_secret(pool: PgPool) {
+        // Two-factor set up BEFORE a key existed: the secret is plain text.
+        let plain_auth = Auth::new(pool.clone()).unwrap();
+        let id = user(&plain_auth).await;
+        let setup = plain_auth.two_factor_setup(id).await.unwrap();
+        let code = totp_code(&base32_decode(&setup.secret).unwrap(), NOW / 30, 6);
+        plain_auth.two_factor_enable(id, &code, NOW).await.unwrap();
+        assert_eq!(stored_secret(&plain_auth, id).await, setup.secret);
+
+        // Now the key is turned on. The person still signs in, and the secret is locked as a side effect.
+        let auth = Auth::new(pool).unwrap().with_secret_box(crate::secretbox::SecretBox::from_hex(TEST_KEY).unwrap());
+        let LoginOutcome::Mfa { mfa_token, .. } = auth.login_step("a@example.com", PASSWORD, NOW + 100).await.unwrap()
+        else {
+            panic!("expected a challenge")
+        };
+        let fresh = totp_code(&base32_decode(&setup.secret).unwrap(), (NOW + 100) / 30, 6);
+        auth.login_two_factor(&mfa_token, &fresh, NOW + 100).await.unwrap();
+        assert!(stored_secret(&auth, id).await.starts_with("enc1:"), "upgraded after use");
+    }
+
+    #[sqlx::test]
+    async fn a_locked_secret_is_never_guessed_without_the_right_key(pool: PgPool) {
+        let auth =
+            Auth::new(pool.clone()).unwrap().with_secret_box(crate::secretbox::SecretBox::from_hex(TEST_KEY).unwrap());
+        let id = user(&auth).await;
+        let setup = auth.two_factor_setup(id).await.unwrap();
+        let code = totp_code(&base32_decode(&setup.secret).unwrap(), NOW / 30, 6);
+        auth.two_factor_enable(id, &code, NOW).await.unwrap();
+
+        // No key at all, or a different key: sign-in fails with an internal error rather than accepting anything.
+        for wrong in [
+            Auth::new(pool.clone()).unwrap(),
+            Auth::new(pool.clone())
+                .unwrap()
+                .with_secret_box(crate::secretbox::SecretBox::from_hex(&TEST_KEY.replace('0', "2")).unwrap()),
+        ] {
+            let LoginOutcome::Mfa { mfa_token, .. } =
+                wrong.login_step("a@example.com", PASSWORD, NOW + 100).await.unwrap()
+            else {
+                panic!()
+            };
+            let fresh = totp_code(&base32_decode(&setup.secret).unwrap(), (NOW + 100) / 30, 6);
+            assert_eq!(wrong.login_two_factor(&mfa_token, &fresh, NOW + 100).await.unwrap_err(), BankError::Internal);
+        }
     }
 
     #[sqlx::test]

@@ -40,6 +40,7 @@ spec:
             - { name: ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: bank-secrets, key: admin_token } } }
             - { name: CONFIRMATION_SECRET, valueFrom: { secretKeyRef: { name: bank-secrets, key: confirmation_secret } } }
             - { name: PLATFORM_MASTER_KEY, valueFrom: { secretKeyRef: { name: bank-secrets, key: platform_master_key } } }
+            - { name: SECRET_ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: bank-secrets, key: secret_encryption_key } } }
             - { name: NOTIFY_URL, valueFrom: { secretKeyRef: { name: bank-secrets, key: notify_url } } }
             - { name: NOTIFY_TOKEN, valueFrom: { secretKeyRef: { name: bank-secrets, key: notify_token } } }
           readinessProbe:
