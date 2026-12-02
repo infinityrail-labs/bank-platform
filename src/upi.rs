@@ -4,7 +4,7 @@
 //!   upi://pay?pa=shop@okbank&pn=DesignWear&am=499.00&cu=INR&tn=Order&tr=<ref>
 //! Any UPI app (GPay, PhonePe, Paytm, ...) opens it, or scans it as a QR code.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use qrcode::{render::svg, QrCode};
 use sha2::{Digest, Sha256};
 
