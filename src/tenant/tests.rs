@@ -807,6 +807,99 @@ async fn simultaneous_payouts_cannot_slip_past_a_daily_limit(pool: PgPool) {
     assert_eq!(balance(&platform, &ctx, account).await, 800_000);
 }
 
+/// The customer's id IS the user id the bank uses.
+async fn user_of(_platform: &Platform, customer: Uuid) -> Uuid {
+    customer
+}
+
+/// A customer with several accounts, funded, in the given currencies. Returns (customer id, account ids).
+async fn customer_with_accounts(platform: &Platform, ctx: &TenantContext, currencies: &[&str]) -> (Uuid, Vec<Uuid>) {
+    let customer = platform.create_customer(ctx, "multi", "Asha Rao").await.unwrap();
+    let mut accounts = vec![];
+    for currency in currencies {
+        let account = platform.create_account(ctx, customer.id, currency, None).await.unwrap();
+        platform.sandbox_fund(ctx, account.id, 1_000_000).await.unwrap();
+        accounts.push(account.id);
+    }
+    (customer.id, accounts)
+}
+
+#[sqlx::test]
+async fn a_customer_cap_covers_all_their_accounts_in_the_same_currency_only(pool: PgPool) {
+    let (platform, _, ctx) = setup(pool).await;
+    let (customer, accounts) = customer_with_accounts(&platform, &ctx, &["INR", "INR", "USD"]).await;
+    let c = platform.set_customer_limit(&ctx, customer, Some(500_000)).await.unwrap();
+    assert_eq!(c.daily_limit_minor, Some(500_000));
+    assert_eq!(platform.get_customer(&ctx, customer).await.unwrap().daily_limit_minor, Some(500_000));
+
+    // 300,000 from the first account, then 200,001 from the SECOND account: the customer is over the cap together.
+    platform.create_payout(&ctx, "p1", upi_payout(accounts[0], 300_000, "a@okbank")).await.unwrap();
+    assert_eq!(
+        platform.create_payout(&ctx, "p2", upi_payout(accounts[1], 200_001, "a@okbank")).await.unwrap_err(),
+        BankError::LimitExceeded
+    );
+    platform.create_payout(&ctx, "p3", upi_payout(accounts[1], 200_000, "a@okbank")).await.unwrap();
+    assert_eq!(
+        platform.create_payout(&ctx, "p4", upi_payout(accounts[0], 1_000, "a@okbank")).await.unwrap_err(),
+        BankError::LimitExceeded,
+        "the cap is used up"
+    );
+    // The USD account is a different currency, so the INR cap does not count it: a USD withdrawal under the cap still works even though INR is used up,
+    // while a further INR withdrawal is still refused.
+    let (bank, user) = (&platform.bank, user_of(&platform, customer).await);
+    let r = bank.withdraw(user, accounts[2], 400_000).await;
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(bank.withdraw(user, accounts[0], 1_000).await.unwrap_err(), BankError::LimitExceeded);
+}
+
+#[sqlx::test]
+async fn a_customer_cap_can_be_cleared_and_must_be_positive(pool: PgPool) {
+    let (platform, _, ctx) = setup(pool).await;
+    let (customer, accounts) = customer_with_accounts(&platform, &ctx, &["INR", "INR"]).await;
+    platform.set_customer_limit(&ctx, customer, Some(100_000)).await.unwrap();
+    assert_eq!(
+        platform.create_payout(&ctx, "big", upi_payout(accounts[0], 100_001, "a@okbank")).await.unwrap_err(),
+        BankError::LimitExceeded
+    );
+    assert_eq!(platform.set_customer_limit(&ctx, customer, Some(0)).await.unwrap_err(), BankError::InvalidAmount);
+    assert_eq!(platform.set_customer_limit(&ctx, customer, Some(-5)).await.unwrap_err(), BankError::InvalidAmount);
+    let cleared = platform.set_customer_limit(&ctx, customer, None).await.unwrap();
+    assert_eq!(cleared.daily_limit_minor, None);
+    platform.create_payout(&ctx, "ok", upi_payout(accounts[1], 500_000, "a@okbank")).await.unwrap();
+}
+
+#[sqlx::test]
+async fn one_client_cannot_set_another_clients_customer_cap(pool: PgPool) {
+    let (platform, _, ctx) = setup(pool).await;
+    let other = new_context(&platform, "Other Co", Mode::Test).await;
+    let (customer, _) = customer_with_accounts(&platform, &ctx, &["INR"]).await;
+    assert!(platform.set_customer_limit(&other, customer, Some(1)).await.is_err());
+    assert_eq!(platform.get_customer(&ctx, customer).await.unwrap().daily_limit_minor, None);
+}
+
+#[sqlx::test]
+async fn simultaneous_payouts_from_different_accounts_cannot_slip_past_a_customer_cap(pool: PgPool) {
+    let (platform, _, ctx) = setup(pool).await;
+    let (customer, accounts) = customer_with_accounts(&platform, &ctx, &["INR", "INR", "INR"]).await;
+    platform.set_customer_limit(&ctx, customer, Some(250_000)).await.unwrap();
+    let handles: Vec<_> = (0..6)
+        .map(|i| {
+            let (platform, ctx) = (platform.clone(), ctx.clone());
+            let account = accounts[i % 3];
+            tokio::spawn(async move {
+                platform.create_payout(&ctx, &format!("k{i}"), upi_payout(account, 100_000, "a@okbank")).await
+            })
+        })
+        .collect();
+    let mut accepted = 0;
+    for h in handles {
+        if h.await.unwrap().is_ok() {
+            accepted += 1;
+        }
+    }
+    assert_eq!(accepted, 2, "each account is under its own limits, but together only two fit under 250,000");
+}
+
 #[sqlx::test]
 async fn customers_without_kyc_get_the_clients_low_cap_and_verification_lifts_it(pool: PgPool) {
     let (platform, _, ctx) = setup(pool).await;

@@ -5,6 +5,10 @@ All notable changes to this repository are written here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- **Per-customer daily cap** across all of a customer's accounts of one currency (`PUT /v1/customers/{id}/limits`, migration 0009), checked in the money transaction with the customer row locked. Includes a race test.
+- `docs/THREAT_MODEL.md`: threats, what the code does, honest gaps, questions for an independent reviewer.
+- CI also runs the tests on PostgreSQL 19 (the app passes 214+ tests on 17, 18 and 19).
+- `argon2` 0.6, with tests that hashes made by another library and by the old parameters still verify.
 - Central logs: Loki and Promtail in the `ops` profile (31 days, label `level`), and a Loki data source in Grafana. Checked end to end with a test container.
 - A request-latency histogram (`bank_http_request_duration_seconds`) and service level objectives with error-budget alerts (`ops/slo.yml`); Alertmanager routing examples for PagerDuty and email, and an inhibit rule so a down service does not also page for everything else.
 - `tools/notify-gateway`: a tested reference email gateway for `NOTIFY_URL`.

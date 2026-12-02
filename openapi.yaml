@@ -218,6 +218,18 @@ paths:
         content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [unverified, pending, verified, rejected] } } } } }
       responses:
         "200": { description: The customer, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+  /v1/customers/{id}/limits:
+    put:
+      tags: [Controls]
+      summary: Set or clear one customer's daily cap across all their accounts
+      description: "The cap applies to the total sent out of all the customer's accounts of the same currency in 24 hours (transfers between their own accounts count too). `null` removes it. Per-account and client-wide limits still apply."
+      parameters: [ { $ref: "#/components/parameters/Id" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [daily_limit_minor], properties: { daily_limit_minor: { type: integer, nullable: true, minimum: 1 } } } } }
+      responses:
+        "200": { description: The customer, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+        "400": { description: The amount was not positive }
   /v1/accounts:
     get:
       tags: [Accounts]
@@ -380,6 +392,7 @@ components:
         external_ref: { type: string }
         name: { type: string }
         kyc_status: { type: string, enum: [unverified, pending, verified, rejected] }
+        daily_limit_minor: { type: integer, nullable: true, description: Daily cap across all the customer's accounts of one currency }
     NewAccount:
       type: object
       required: [currency]

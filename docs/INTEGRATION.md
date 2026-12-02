@@ -94,6 +94,7 @@ safely, and verify webhook signatures the same way. Every one is tested against 
 ## 8. Controlling your customers' accounts
 - **Freeze** an account (`POST /v1/accounts/:id/freeze`): money can still arrive, nothing can leave (payouts, transfers out: `403`). Unfreeze with `/unfreeze`. What the operator froze, only the operator can unfreeze.
 - **Limits** (`PUT /v1/accounts/:id/limits`): the largest single payment and the largest total in any 24 hours (`422` when exceeded). `null` clears a limit.
+- **Per-customer cap** (`PUT /v1/customers/:id/limits` with `{"daily_limit_minor": 500000}`, or `null` to remove): the total a customer may send out of ALL their accounts of one currency in 24 hours. Past it: `403`, "over a limit". It is checked in the same database transaction as the money move with the customer locked, so two accounts cannot each slip under it. Transfers between the customer's own accounts count too. Per-account limits and your client-wide limits still apply as well.
 - **KYC** (`POST /v1/customers/:id/kyc`): you run the identity checks, you tell us the result. A customer who is not `verified` is held to the daily cap the operator set for you (`403`, "identity verification is required"). `rejected` freezes all the customer's accounts.
 - **Close** an account (`POST /v1/accounts/:id/close`): zero balance and nothing in flight, then it takes no more money.
 - You get webhooks for `account.frozen`, `account.unfrozen`, `account.closed` and `customer.kyc_updated`.

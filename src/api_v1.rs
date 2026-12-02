@@ -86,6 +86,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/webhook-secret", get(webhook_secret))
         .route("/v1/customers", post(create_customer).get(find_or_list_customers))
         .route("/v1/customers/{id}/kyc", post(set_kyc))
+        .route("/v1/customers/{id}/limits", put(set_customer_limit))
         .route("/v1/accounts", get(list_all_accounts))
         .route("/v1/accounts/{id}/freeze", post(freeze_account))
         .route("/v1/accounts/{id}/unfreeze", post(unfreeze_account))
@@ -430,6 +431,21 @@ async fn set_kyc(
     Json(body): Json<KycBody>,
 ) -> Result<Json<Customer>, BankError> {
     Ok(Json(platform(&state)?.set_kyc_status(&ctx, id, &body.status).await?))
+}
+
+#[derive(Deserialize)]
+struct CustomerLimitBody {
+    /// A positive amount in minor units, or null to remove the cap.
+    daily_limit_minor: Option<Cents>,
+}
+
+async fn set_customer_limit(
+    State(state): State<AppState>,
+    TenantAuth(ctx): TenantAuth,
+    Path(id): Path<Uuid>,
+    Json(body): Json<CustomerLimitBody>,
+) -> Result<Json<Customer>, BankError> {
+    Ok(Json(platform(&state)?.set_customer_limit(&ctx, id, body.daily_limit_minor).await?))
 }
 
 async fn list_all_accounts(

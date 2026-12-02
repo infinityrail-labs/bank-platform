@@ -106,6 +106,8 @@ pub struct Customer {
     pub name: String,
     /// unverified, pending, verified or rejected
     pub kyc_status: String,
+    /// Daily cap across all of this customer's accounts of one currency, in minor units. None = no cap.
+    pub daily_limit_minor: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -399,7 +401,7 @@ impl Platform {
 
     pub async fn find_customer(&self, ctx: &TenantContext, external_ref: &str) -> Result<Option<Customer>, BankError> {
         let row = sqlx::query(
-            "SELECT id, external_ref, display_name, kyc_status FROM users WHERE tenant_id = $1 AND mode = $2 AND external_ref = $3",
+            "SELECT id, external_ref, display_name, kyc_status, daily_limit_minor FROM users WHERE tenant_id = $1 AND mode = $2 AND external_ref = $3",
         )
         .bind(ctx.tenant_id)
         .bind(ctx.mode.as_str())
@@ -417,7 +419,7 @@ impl Platform {
         before: Option<i64>,
     ) -> Result<Vec<Customer>, BankError> {
         let rows = sqlx::query(
-            "SELECT id, external_ref, display_name, kyc_status FROM users
+            "SELECT id, external_ref, display_name, kyc_status, daily_limit_minor FROM users
              WHERE tenant_id = $1 AND mode = $2 AND ($3::bigint IS NULL OR created_at < $3)
              ORDER BY created_at DESC, id LIMIT $4",
         )
@@ -454,7 +456,7 @@ impl Platform {
 
     pub async fn get_customer(&self, ctx: &TenantContext, id: Uuid) -> Result<Customer, BankError> {
         let row = sqlx::query(
-            "SELECT id, external_ref, display_name, kyc_status FROM users WHERE id = $1 AND tenant_id = $2 AND mode = $3",
+            "SELECT id, external_ref, display_name, kyc_status, daily_limit_minor FROM users WHERE id = $1 AND tenant_id = $2 AND mode = $3",
         )
         .bind(id)
         .bind(ctx.tenant_id)
@@ -641,5 +643,6 @@ fn customer_from_row(r: &sqlx::postgres::PgRow) -> Result<Customer, sqlx::Error>
         external_ref: r.try_get("external_ref")?,
         name: r.try_get("display_name")?,
         kyc_status: r.try_get("kyc_status")?,
+        daily_limit_minor: r.try_get("daily_limit_minor")?,
     })
 }

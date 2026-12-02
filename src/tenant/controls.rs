@@ -95,6 +95,26 @@ impl Platform {
         Ok(account)
     }
 
+    /// Set or clear one customer's daily cap across all their accounts (per currency). `None` clears it.
+    /// It is checked in the same transaction as the money move, with the customer row locked.
+    pub async fn set_customer_limit(
+        &self,
+        ctx: &TenantContext,
+        customer_id: Uuid,
+        daily: Option<Cents>,
+    ) -> Result<Customer, BankError> {
+        if daily.is_some_and(|d| d <= 0) {
+            return Err(BankError::InvalidAmount);
+        }
+        self.get_customer(ctx, customer_id).await?;
+        sqlx::query("UPDATE users SET daily_limit_minor = $1 WHERE id = $2")
+            .bind(daily)
+            .bind(customer_id)
+            .execute(&self.pool)
+            .await?;
+        self.get_customer(ctx, customer_id).await
+    }
+
     /// `unverified`, `pending`, `verified` or `rejected`. Rejected freezes all the customer's accounts.
     pub async fn set_kyc_status(
         &self,
