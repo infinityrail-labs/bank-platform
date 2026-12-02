@@ -13,7 +13,7 @@ uuid = { version = "1", features = ["v4", "serde"] }  # ids
 sha2 = "0.10"                                         # SHA-256 (hash chain, signatures)
 hmac = "0.12"                                         # signed confirmations
 hex = "0.4"                                           # hex text for hashes
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }  # UPI QR codes
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }  # UPI QR codes
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "json", "migrate", "macros"] }  # PostgreSQL
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }  # calls the card provider's API
 tracing = "0.1"                                     # structured logs
