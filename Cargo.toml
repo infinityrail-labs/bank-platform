@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-axum = "0.7"                                          # web framework
+axum = "0.8"                                          # web framework
 tokio = { version = "1", features = ["full"] }        # async runtime
 serde = { version = "1", features = ["derive"] }      # JSON in/out
 serde_json = "1"                                      # JSON bodies
