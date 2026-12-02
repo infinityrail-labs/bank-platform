@@ -33,3 +33,22 @@ jobs:
           cargo audit
       - name: The container image builds
         run: docker build -t bank_backend:ci .
+
+  # The next PostgreSQL, so an upgrade is not a surprise. Not a required check: it tells us early, it does not block.
+  test-postgres19:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: testpw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:testpw@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
