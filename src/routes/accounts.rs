@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, StatusCode},
+    response::IntoResponse,
     routing::{get, post, put},
     Json, Router,
 };
@@ -27,6 +28,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/accounts/{id}/deposit", post(deposit))
         .route("/accounts/{id}/withdraw", post(withdraw))
         .route("/accounts/{id}/transactions", get(history))
+        .route("/accounts/{id}/statement.pdf", get(statement_pdf))
         .route("/rates", get(list_rates))
         .route("/rates/{code}", put(set_rate))
         .route("/transfers", post(transfer))
@@ -123,6 +125,25 @@ async fn history(
     Query(q): Query<HistoryQuery>,
 ) -> Result<Json<HistoryPage>, BankError> {
     Ok(Json(state.bank.history_page(user.id, id, q.limit.unwrap_or(50), q.before).await?))
+}
+
+/// The statement as a PDF file: the latest transactions (up to 200), newest first.
+async fn statement_pdf(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(q): Query<HistoryQuery>,
+) -> Result<impl IntoResponse, BankError> {
+    let account = state.bank.get_account_for(user.id, id).await?;
+    let page = state.bank.history_page(user.id, id, q.limit.unwrap_or(200), q.before).await?;
+    let bytes = crate::pdf::statement(&account, &page.transactions, now_secs());
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"statement-{}.pdf\"", &id.to_string()[..8])),
+        ],
+        bytes,
+    ))
 }
 
 async fn transfer(

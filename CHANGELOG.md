@@ -5,6 +5,7 @@ All notable changes to this repository are written here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- **PDF account statements**: `GET /accounts/{id}/statement.pdf` (customer sign-in, latest transactions up to 200, newest first). Dependency-free PDF writer (`src/pdf.rs`), checked with a real PDF reader. It is a copy of the ledger, not a certified bank statement. The app has no download button yet.
 - **Operator accounts with roles** (`viewer`, `support`, `finance`, `admin`, migration 0010): each clerk gets their own token, the audit log names them, a role limits every admin endpoint, and a switched-off operator is refused at once. The owner `ADMIN_TOKEN` keeps working as the `admin` role. New endpoints: `POST/GET /admin/operators`, `POST /admin/operators/{id}/disable`, `GET /admin/me`. 227 tests plus a live run with every role.
 - **Per-customer daily cap** across all of a customer's accounts of one currency (`PUT /v1/customers/{id}/limits`, migration 0009), checked in the money transaction with the customer row locked. Includes a race test.
 - `docs/THREAT_MODEL.md`: threats, what the code does, honest gaps, questions for an independent reviewer.

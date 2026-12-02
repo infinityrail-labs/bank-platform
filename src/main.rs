@@ -69,6 +69,7 @@ mod models;
 mod notify;
 mod operators;
 mod payments;
+mod pdf;
 mod rails;
 mod ratelimit;
 mod receivables;
