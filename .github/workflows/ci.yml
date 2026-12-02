@@ -25,6 +25,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - name: Experiments (separate crate, not part of the service)
+        run: cargo test --manifest-path experiments/merkle-proofs/Cargo.toml
       - name: Message gateway tests
         run: python3 -m unittest discover -s tools/notify-gateway -q
       - name: Known vulnerabilities in dependencies

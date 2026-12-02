@@ -1,0 +1,14 @@
+# EXPERIMENT. Not part of the bank service: nothing under src/ imports this, it has its own lock file and tests.
+# See ../../docs/EXPERIMENTS.md for the ground rules.
+[package]
+name = "merkle-proofs"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+sha2 = "0.11"   # SHA-256 (FIPS 180-4). The only dependency.
+hex = "0.4"
+
+[workspace]      # keeps this crate apart from the bank service's build

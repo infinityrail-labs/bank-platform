@@ -1,6 +1,6 @@
 # Experiments: ground rules (including post-quantum ideas)
 
-**Status: nothing on this page is built.** It says *how* we will experiment without risking the real system, and records what we know today so an experiment starts from facts.
+**Status: one experiment is done (idea 3, `experiments/merkle-proofs/`); ideas 1, 2 and 4 are not started.** This page says *how* we experiment without risking the real system, and records what we know today so an experiment starts from facts. Nothing here is used by the bank service.
 
 ## Ground rules
 1. **Separate place.** An experiment lives in its own folder `experiments/<name>/` (with its own README and tests) or on its own branch. Production code under `src/` never imports it.
@@ -33,7 +33,7 @@ That is not a standard term, so the first job of any experiment is to **say whic
 ## Candidate experiments (ideas, not commitments)
 1. **Signed anchors.** Anchors are the ledger's head fingerprint, published outside the bank. Sign them with a post-quantum signature (SLH-DSA or ML-DSA) so an outsider can prove *who* published each one. Where: an offline step beside `scripts/publish_anchors.py`.
 2. **Hybrid key exchange at the front door.** Try a hybrid classical plus ML-KEM key exchange on the TLS proxy when it supports it, and measure the cost. Where: `Caddyfile` experiments only.
-3. **Merkle tree over blocks.** Add a tree of hashes so a customer can be given a short proof that one transaction is in the ledger, without the whole chain. Compare its cost to the linear chain. Where: a separate crate in `experiments/`.
+3. **(DONE, see `experiments/merkle-proofs/README.md`)** **Merkle tree over blocks.** Add a tree of hashes so a customer can be given a short proof that one transaction is in the ledger, without the whole chain. Compare its cost to the linear chain. Where: a separate crate in `experiments/`.
 4. **Reading list.** Quantum networks and quantum key distribution, with honest notes on what exists and what does not.
 
 ## How to start one
