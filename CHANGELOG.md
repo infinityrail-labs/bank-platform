@@ -8,6 +8,7 @@ All notable changes to this repository are written here. The format follows [Kee
 - A request-latency histogram (`bank_http_request_duration_seconds`) and service level objectives with error-budget alerts (`ops/slo.yml`); Alertmanager routing examples for PagerDuty and email, and an inhibit rule so a down service does not also page for everything else.
 - `tools/notify-gateway`: a tested reference email gateway for `NOTIFY_URL`.
 
+- **Key rotation** for locked two-factor secrets: stored text now records a key id (`enc2:`), `SECRET_ENCRYPTION_KEY_PREVIOUS` keeps old keys for unlocking, and `bank_backend rotate-secrets` re-locks everything. Older `enc1:` text still opens.
 - Two-factor secrets are locked in the database with AES-256-GCM when `SECRET_ENCRYPTION_KEY` is set (`src/secretbox.rs`). Existing plain secrets keep working and are upgraded on first use.
 
 ### Changed

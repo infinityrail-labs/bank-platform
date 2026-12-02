@@ -40,6 +40,8 @@ background, and when it is opened with a saved session.
   working and are locked the next time they are used. Keep the key apart from the database backups: losing it means
   people must set two-factor up again; a leaked key plus a leaked database makes the secrets readable. This is an
   application-held key, not a hardware-protected one; moving it into a key manager (KMS/HSM) is still to do.
+  Keys can be **rotated** without signing anyone out (see docs/DEPLOY.md): each locked secret records which key locked
+  it, `SECRET_ENCRYPTION_KEY_PREVIOUS` keeps the old key for unlocking, and `bank_backend rotate-secrets` re-locks the rest.
 - The MPIN lock screen is a gate in the app; the server enforces the MPIN only for money-moving calls.
 - Password reset by emailed code **is** built (`/auth/password-reset/request` and `/confirm`): 6 digits, 10 minutes, 5 tries,
   one request per minute, the same answer whether or not the email exists, and every session ends when it succeeds.
