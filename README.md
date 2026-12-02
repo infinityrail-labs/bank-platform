@@ -96,3 +96,6 @@ The **developer handbook** (written so a newcomer can follow it: layers, every m
 
 `ui/`, `ops/` and `scripts/` stay here on purpose: the service embeds `ui/` at build time, and `docker compose`
 mounts `ops/` and `scripts/`.
+
+## License
+MIT. See [LICENSE](LICENSE). The software is provided as is, without warranty. **No real bank is connected**: live mode moves no money, and real payments need a licensed partner bank.
