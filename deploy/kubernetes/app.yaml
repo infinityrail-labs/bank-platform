@@ -1,0 +1,106 @@
+# The bank service on Kubernetes. Apply with:  kubectl apply -f deploy/kubernetes/
+# You must create the Secret `bank-secrets` first (see docs/DEPLOY.md). The database is NOT in here:
+# use a managed PostgreSQL with automatic failover and point-in-time recovery.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bank
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bank-app
+  namespace: bank
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: bank-app }
+  template:
+    metadata:
+      labels: { app: bank-app }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: ghcr.io/infinityrail-labs/bank-platform:latest   # pin a version tag in real use
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: BIND, value: "0.0.0.0" }
+            - { name: LOG_FORMAT, value: json }
+            - { name: TRUST_PROXY, value: "true" }
+            - { name: DATABASE_URL, valueFrom: { secretKeyRef: { name: bank-secrets, key: database_url } } }
+            - { name: ADMIN_TOKEN, valueFrom: { secretKeyRef: { name: bank-secrets, key: admin_token } } }
+            - { name: CONFIRMATION_SECRET, valueFrom: { secretKeyRef: { name: bank-secrets, key: confirmation_secret } } }
+            - { name: PLATFORM_MASTER_KEY, valueFrom: { secretKeyRef: { name: bank-secrets, key: platform_master_key } } }
+            - { name: NOTIFY_URL, valueFrom: { secretKeyRef: { name: bank-secrets, key: notify_url } } }
+            - { name: NOTIFY_TOKEN, valueFrom: { secretKeyRef: { name: bank-secrets, key: notify_token } } }
+          readinessProbe:
+            httpGet: { path: /ready, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bank-app
+  namespace: bank
+spec:
+  selector: { app: bank-app }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: bank-app
+  namespace: bank
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: bank-app }
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: bank-app
+  namespace: bank
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: bank-app }
+---
+# Only the ingress controller may reach the app; the app may reach DNS, the database and the internet (webhooks, gateway).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bank-app
+  namespace: bank
+spec:
+  podSelector:
+    matchLabels: { app: bank-app }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+      ports: [{ port: 8080 }]

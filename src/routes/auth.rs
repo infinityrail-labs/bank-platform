@@ -21,6 +21,8 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
+        .route("/auth/password-reset/request", post(password_reset_request))
+        .route("/auth/password-reset/confirm", post(password_reset_confirm))
         .route("/auth/logout", post(logout))
         .route("/auth/logout-all", post(logout_all))
         .route("/auth/login/2fa", post(login_two_factor))
@@ -146,4 +148,36 @@ async fn logout(State(state): State<AppState>, user: AuthUser) -> Result<StatusC
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> Result<Json<User>, BankError> {
     Ok(Json(state.auth.user(user.id).await?))
+}
+
+#[derive(Deserialize)]
+struct ResetRequestBody {
+    email: String,
+}
+
+/// Always answers 202, whether or not the email has an account, so this cannot be used to find out who is a customer.
+async fn password_reset_request(
+    State(state): State<AppState>,
+    Json(body): Json<ResetRequestBody>,
+) -> Result<StatusCode, BankError> {
+    if let Some((email, code)) = state.auth.request_password_reset(&body.email, now_secs()).await? {
+        let text = format!("Your Infinity Rail password reset code is {code}. It works for 10 minutes. If you did not ask for it, ignore this message.");
+        state.notifier.send("email", &email, "Your password reset code", &text).await;
+    }
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize)]
+struct ResetConfirmBody {
+    email: String,
+    code: String,
+    new_password: String,
+}
+
+async fn password_reset_confirm(
+    State(state): State<AppState>,
+    Json(body): Json<ResetConfirmBody>,
+) -> Result<StatusCode, BankError> {
+    state.auth.confirm_password_reset(&body.email, &body.code, &body.new_password, now_secs()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

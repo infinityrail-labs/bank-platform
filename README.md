@@ -7,7 +7,7 @@ real connection plugs in later through one small **rail adapter**, without chang
 Underneath: a multi-currency ledger, a tamper-evident hash chain, refunds / chargebacks / reconciliation,
 an admin audit log, monitoring, backups and a restore drill.
 
-195 automated tests (plus the SDK tests in Python, JavaScript and Dart) run against a real PostgreSQL database; `cargo clippy -D warnings` and
+200 automated tests (plus the SDK tests in Python, JavaScript and Dart) run against a real PostgreSQL database; `cargo clippy -D warnings` and
 `cargo fmt --check` pass. See **[Is it production ready?](#is-it-production-ready)** before using real money.
 
 ## Read the files in this order

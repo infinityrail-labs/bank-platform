@@ -59,10 +59,12 @@ mod currency;
 mod errors;
 mod metrics;
 mod models;
+mod notify;
 mod payments;
 mod rails;
 mod ratelimit;
 mod receivables;
+mod reset;
 mod review;
 mod routes;
 mod security;
@@ -274,6 +276,11 @@ async fn main() {
         },
     );
 
+    let notifier = notify::Notifier::new(env("NOTIFY_URL"), secret("NOTIFY_TOKEN"));
+    if !notifier.is_configured() {
+        tracing::warn!("NOTIFY_URL is not set: password-reset codes are written to the server log (development only)");
+    }
+
     let state = AppState {
         bank,
         auth: Arc::new(auth),
@@ -283,6 +290,7 @@ async fn main() {
         confirmation_secret: secret("CONFIRMATION_SECRET").map(|s| Arc::new(s.into_bytes())),
         admin_token: secret("ADMIN_TOKEN").map(Arc::new),
         metrics,
+        notifier: Arc::new(notifier),
         limiter: Arc::new(RateLimiter::new()),
         trust_proxy: flag("TRUST_PROXY"),
         cors_origins: Arc::new(

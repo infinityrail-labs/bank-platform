@@ -211,12 +211,12 @@ impl Auth {
         entry.0 += 1;
     }
 
-    fn clear_failures(&self, email: &str) {
+    pub(crate) fn clear_failures(&self, email: &str) {
         self.failures().remove(email);
     }
 }
 
-fn normalize_email(email: &str) -> Result<String, BankError> {
+pub(crate) fn normalize_email(email: &str) -> Result<String, BankError> {
     let email = email.trim().to_lowercase();
     let valid = match email.split_once('@') {
         Some((local, domain)) => {

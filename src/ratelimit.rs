@@ -48,7 +48,9 @@ impl RateLimiter {
 pub fn bucket_for(path: &str) -> Option<(&'static str, u32)> {
     match path {
         "/health" | "/ready" => None,
-        "/auth/login" | "/auth/register" => Some(("auth", 10)),
+        "/auth/login" | "/auth/register" | "/auth/password-reset/request" | "/auth/password-reset/confirm" => {
+            Some(("auth", 10))
+        }
         // Signed messages from the bank / provider: generous, they retry in bursts.
         "/card/webhook" | "/upi/confirmations" => Some(("webhook", 600)),
         // Client servers and banks call from a few addresses; each API key has its own allowance too.

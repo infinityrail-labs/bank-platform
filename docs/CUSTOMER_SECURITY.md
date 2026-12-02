@@ -38,4 +38,8 @@ background, and when it is opened with a saved session.
 - TOTP secrets are stored as text in the database, not encrypted per column. Protect the database and its backups
   (or add column encryption with a managed key).
 - The MPIN lock screen is a gate in the app; the server enforces the MPIN only for money-moving calls.
-- Password reset by email, biometric unlock, and SMS codes are **not** built. SMS and email codes need a provider.
+- Password reset by emailed code **is** built (`/auth/password-reset/request` and `/confirm`): 6 digits, 10 minutes, 5 tries,
+  one request per minute, the same answer whether or not the email exists, and every session ends when it succeeds.
+  Two-factor and the MPIN stay on, so a reset cannot switch off a second lock. Real email needs `NOTIFY_URL`
+  (see docs/DEPLOY.md); without it the code is only written to the server log.
+- Biometric unlock and SMS codes are **not** built. SMS needs a provider; the same `NOTIFY_URL` hook can carry it.

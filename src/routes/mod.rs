@@ -86,6 +86,8 @@ pub struct AppState {
     /// None disables the admin endpoints.
     pub admin_token: Option<Arc<String>>,
     pub metrics: Arc<Metrics>,
+    /// Sends emails / SMS through the company you choose (NOTIFY_URL).
+    pub notifier: Arc<crate::notify::Notifier>,
     pub limiter: Arc<RateLimiter>,
     /// Read the client address from X-Forwarded-For (only when behind our own proxy).
     pub trust_proxy: bool,
