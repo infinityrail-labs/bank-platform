@@ -9,7 +9,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
 use rand_core::{OsRng, RngCore};
 use serde::Serialize;
@@ -250,8 +251,8 @@ pub(crate) fn normalize_email(email: &str) -> Result<String, BankError> {
 }
 
 pub(crate) fn hash_password(password: &str) -> Result<String, BankError> {
-    let salt = SaltString::generate(&mut OsRng);
-    Argon2::default().hash_password(password.as_bytes(), &salt).map(|h| h.to_string()).map_err(|_| BankError::Internal)
+    // password-hash 0.6 makes a fresh random salt itself.
+    Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()).map_err(|_| BankError::Internal)
 }
 
 pub(crate) fn verify_password(password: &str, hash: &str) -> bool {
@@ -294,6 +295,29 @@ mod tests {
         assert!(verify_password(PASSWORD, &hash));
         assert!(!verify_password("wrong password!!", &hash));
         assert!(!verify_password(PASSWORD, "garbage"));
+    }
+
+    /// Password and MPIN hashes saved before the argon2 upgrade must keep working, or everyone is locked out.
+    /// These two were made by a DIFFERENT implementation (the Python argon2-cffi library): once with its own
+    /// parameters, once with the parameters this server used before the upgrade.
+    #[test]
+    fn hashes_made_before_the_upgrade_still_verify() {
+        const OTHER_LIBRARY: &str =
+            "$argon2id$v=19$m=65536,t=3,p=4$cpMyUTmECw5UCplopBKh3Q$g5Ma8EULLgvc7I6GtE24uwMArS7DsqT37Gy8hqmLBtg";
+        const OLD_SERVER_PARAMETERS: &str =
+            "$argon2id$v=19$m=19456,t=2,p=1$qPBIFv82dI0qQQgxCaBgTw$fWvZ8CvArQsjwOO7mg6/aMls6kRBu4wBOveL78d59nA";
+        for stored in [OTHER_LIBRARY, OLD_SERVER_PARAMETERS] {
+            assert!(verify_password(PASSWORD, stored), "{stored}");
+            assert!(!verify_password("not the password", stored));
+        }
+    }
+
+    #[test]
+    fn new_hashes_use_argon2id_with_a_fresh_salt_each_time() {
+        let (a, b) = (hash_password(PASSWORD).unwrap(), hash_password(PASSWORD).unwrap());
+        assert!(a.starts_with("$argon2id$v=19$"));
+        assert_ne!(a, b, "a new random salt every time");
+        assert!(verify_password(PASSWORD, &a) && verify_password(PASSWORD, &b));
     }
 
     #[test]
