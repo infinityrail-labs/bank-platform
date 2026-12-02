@@ -18,6 +18,7 @@ an admin audit log, monitoring, backups and a restore drill.
 | `src/chain.rs` | The hash chain ("blockchain") of every transaction, paged verifier, anchors. |
 | `src/bank.rs` | Deposits, withdrawals, transfers as locked database transactions; statements; chain access. |
 | `src/auth.rs`, `src/security.rs` | Register / login / logout (Argon2 passwords, hashed tokens, lockout), plus two-factor codes, recovery codes and the MPIN. |
+| `src/reset.rs`, `src/notify.rs` | Forgot-password by emailed code (10 minutes, 5 tries), and the one exit that sends messages through your gateway (`NOTIFY_URL`). |
 | `src/upi.rs`, `src/payments.rs` | UPI links, QR codes, signed confirmations, late and unmatched payments. |
 | `src/cards.rs` + `src/cards/` | Cards via the provider's checkout: `refunds`, `disputes`, `report`, `resolve` (review items), `settlement` (reconciliation). |
 | `src/receivables.rs` | Money customers owe the bank (lost disputes), collected from balances. |

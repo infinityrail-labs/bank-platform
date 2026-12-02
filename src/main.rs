@@ -9,6 +9,8 @@
 //!   bank.rs     - the rules of the bank (deposit, withdraw, transfer), on PostgreSQL
 //!   auth.rs     - customer login (Argon2 passwords, session tokens)
 //!   security.rs - two-factor codes, recovery codes and the MPIN
+//!   reset.rs    - forgot-password: a short-lived emailed code
+//!   notify.rs   - sends a message (email or SMS) through the gateway at NOTIFY_URL
 //!   cards.rs    - credit/debit card payments via the provider's checkout + signed webhook
 //!   upi.rs      - UPI links, QR codes, signature checks
 //!   payments.rs - UPI payment sessions and safe confirmation
@@ -47,6 +49,8 @@
 //!   RAZORPAY_API_BASE     provider API address                (default https://api.razorpay.com)
 //!   CONFIRMATION_SECRET   shared HMAC secret, 32+ chars       (confirmations are off if unset)
 //!   ADMIN_TOKEN           admin bearer token, 32+ chars       (admin endpoints are off if unset)
+//!   NOTIFY_URL            where password-reset messages are POSTed (and NOTIFY_TOKEN, an optional bearer token);
+//!                         unset = messages only go to the log, for development
 
 mod api_v1;
 mod audit;
