@@ -11,7 +11,7 @@ COPY src ./src
 RUN cargo build --release --locked
 
 # ---- backup runner: PostgreSQL client tools + the program (for `bank_backend verify`) ----
-FROM postgres:17-bookworm AS backup
+FROM postgres:19-bookworm AS backup
 COPY --from=build /app/target/release/bank_backend /usr/local/bin/bank_backend
 COPY scripts /scripts
 ENV BANK_BIN=/usr/local/bin/bank_backend BACKUP_DIR=/backups
