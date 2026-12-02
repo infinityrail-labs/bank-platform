@@ -57,7 +57,6 @@
 //!   GET  /admin/overview                     numbers for the operator dashboard
 
 use axum::{
-    async_trait,
     body::Bytes,
     extract::{FromRequestParts, Path, Query, State},
     http::{request::Parts, HeaderMap, StatusCode},
@@ -86,41 +85,41 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/me", get(me))
         .route("/v1/webhook-secret", get(webhook_secret))
         .route("/v1/customers", post(create_customer).get(find_or_list_customers))
-        .route("/v1/customers/:id/kyc", post(set_kyc))
+        .route("/v1/customers/{id}/kyc", post(set_kyc))
         .route("/v1/accounts", get(list_all_accounts))
-        .route("/v1/accounts/:id/freeze", post(freeze_account))
-        .route("/v1/accounts/:id/unfreeze", post(unfreeze_account))
-        .route("/v1/accounts/:id/limits", put(set_limits))
-        .route("/v1/accounts/:id/close", post(close_account))
+        .route("/v1/accounts/{id}/freeze", post(freeze_account))
+        .route("/v1/accounts/{id}/unfreeze", post(unfreeze_account))
+        .route("/v1/accounts/{id}/limits", put(set_limits))
+        .route("/v1/accounts/{id}/close", post(close_account))
         .route("/v1/fees", get(my_fees))
         .route("/v1/fees/quote", get(quote_fee))
         .route("/v1/billing", get(billing))
-        .route("/v1/customers/:id", get(get_customer))
-        .route("/v1/customers/:id/accounts", post(create_account).get(list_accounts))
-        .route("/v1/accounts/:id", get(get_account))
-        .route("/v1/accounts/:id/transactions", get(transactions))
+        .route("/v1/customers/{id}", get(get_customer))
+        .route("/v1/customers/{id}/accounts", post(create_account).get(list_accounts))
+        .route("/v1/accounts/{id}", get(get_account))
+        .route("/v1/accounts/{id}/transactions", get(transactions))
         .route("/v1/transfers", post(transfer))
         .route("/v1/payouts", post(create_payout).get(list_payouts))
-        .route("/v1/payouts/:id", get(get_payout))
+        .route("/v1/payouts/{id}", get(get_payout))
         .route("/v1/collections", post(create_collection).get(list_collections))
-        .route("/v1/collections/:id", get(get_collection))
+        .route("/v1/collections/{id}", get(get_collection))
         .route("/v1/events", get(events))
-        .route("/v1/sandbox/accounts/:id/fund", post(sandbox_fund))
-        .route("/v1/sandbox/payouts/:id/:outcome", post(sandbox_payout))
-        .route("/v1/sandbox/collections/:id/:outcome", post(sandbox_collection))
-        .route("/rails/:name/callback", post(rail_callback))
+        .route("/v1/sandbox/accounts/{id}/fund", post(sandbox_fund))
+        .route("/v1/sandbox/payouts/{id}/{outcome}", post(sandbox_payout))
+        .route("/v1/sandbox/collections/{id}/{outcome}", post(sandbox_collection))
+        .route("/rails/{name}/callback", post(rail_callback))
         .route("/admin/tenants", post(create_tenant).get(list_tenants))
-        .route("/admin/tenants/:id", get(get_tenant))
-        .route("/admin/tenants/:id/status", post(set_status))
-        .route("/admin/tenants/:id/webhook-url", put(set_webhook_url))
-        .route("/admin/tenants/:id/api-keys", post(create_key).get(list_keys))
-        .route("/admin/tenants/:id/api-keys/:key_id", delete(revoke_key))
-        .route("/admin/tenants/:id/webhook-secret/rotate", post(rotate_secret))
-        .route("/admin/tenants/:id/limits", put(set_tenant_limits))
-        .route("/admin/tenants/:id/fees", get(get_tenant_fees).put(set_tenant_fees))
+        .route("/admin/tenants/{id}", get(get_tenant))
+        .route("/admin/tenants/{id}/status", post(set_status))
+        .route("/admin/tenants/{id}/webhook-url", put(set_webhook_url))
+        .route("/admin/tenants/{id}/api-keys", post(create_key).get(list_keys))
+        .route("/admin/tenants/{id}/api-keys/{key_id}", delete(revoke_key))
+        .route("/admin/tenants/{id}/webhook-secret/rotate", post(rotate_secret))
+        .route("/admin/tenants/{id}/limits", put(set_tenant_limits))
+        .route("/admin/tenants/{id}/fees", get(get_tenant_fees).put(set_tenant_fees))
         .route("/admin/billing", get(operator_billing))
-        .route("/admin/accounts/:id/freeze", post(operator_freeze))
-        .route("/admin/accounts/:id/unfreeze", post(operator_unfreeze))
+        .route("/admin/accounts/{id}/freeze", post(operator_freeze))
+        .route("/admin/accounts/{id}/unfreeze", post(operator_unfreeze))
         .route("/admin/rails", get(rails))
         .route("/admin/rails/routes", put(set_route))
         .route("/admin/overview", get(overview))
@@ -133,7 +132,6 @@ fn platform(state: &AppState) -> Result<&Platform, BankError> {
 /// A client's API key, checked. Add `TenantAuth(ctx): TenantAuth` to a handler to require one.
 pub struct TenantAuth(pub TenantContext);
 
-#[async_trait]
 impl FromRequestParts<AppState> for TenantAuth {
     type Rejection = BankError;
 

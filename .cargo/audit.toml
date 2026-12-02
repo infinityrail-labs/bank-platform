@@ -3,10 +3,9 @@
 
 [advisories]
 ignore = [
-    # rsa (Marvin timing attack) and libsqlite3-sys (SQLite CVE) appear in Cargo.lock only because sqlx lists
-    # its MySQL and SQLite drivers as optional dependencies. We use PostgreSQL only, so neither crate is
-    # compiled or linked into the server: `cargo tree -i rsa` and `cargo tree -i libsqlite3-sys` print
-    # "nothing to print". Re-check this line whenever sqlx is upgraded.
-    "RUSTSEC-2023-0071",
+    # libsqlite3-sys (SQLite CVE) appears in Cargo.lock only because sqlx lists its SQLite driver as an optional
+    # dependency. We use PostgreSQL only, so it is not compiled or linked into the server: `cargo tree -i
+    # libsqlite3-sys` prints "nothing to print". Re-check this line whenever sqlx is upgraded.
+    # (The rsa advisory RUSTSEC-2023-0071 was removed from this list: sqlx 0.9 no longer pulls rsa in.)
     "RUSTSEC-2026-0459",
 ]

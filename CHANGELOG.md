@@ -4,6 +4,10 @@ All notable changes to this repository are written here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+- Upgraded to **axum 0.8** and **sqlx 0.9**, and `sha2`, `hmac` and `sha1` together. Path parameters are now written `{id}` (the Prometheus `route` label changes from `/accounts/:id` to `/accounts/{id}`: update any dashboard that matched the old text). The 23 queries that build SQL text from column lists were each audited (only compile-time constants are inserted; every user value is a bound parameter) and marked with `AssertSqlSafe`.
+- The `rsa` advisory exception was dropped from `.cargo/audit.toml`: it is no longer in the dependency tree.
+
 ### Added
 - Forgot-password: a 6-digit emailed code (10 minutes, 5 tries), `NOTIFY_URL` gateway hook for email and SMS, ending all sessions on reset.
 - Kubernetes manifests (`deploy/kubernetes`), a k6 load test (`loadtest`), Dependabot, a release workflow with an SBOM.

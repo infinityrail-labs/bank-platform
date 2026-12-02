@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-axum = "0.7"                                          # web framework
+axum = "0.8"                                          # web framework
 tokio = { version = "1", features = ["full"] }        # async runtime
 serde = { version = "1", features = ["derive"] }      # JSON in/out
 serde_json = "1"                                      # JSON bodies
@@ -14,12 +14,14 @@ sha2 = "0.11"                                         # SHA-256 (hash chain, sig
 hmac = "0.13"                                         # signed confirmations
 hex = "0.4"                                           # hex text for hashes
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }  # UPI QR codes
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "json", "migrate", "macros"] }  # PostgreSQL
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "json", "migrate", "macros"] }  # PostgreSQL
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }  # calls the card provider's API
+async-trait = "0.1"                                    # async fns in the bank-rail trait (axum 0.8 no longer re-exports it)
 tracing = "0.1"                                     # structured logs
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "env-filter", "ansi"] }
 sha1 = "0.11"                                         # one-time codes for two-factor sign-in (RFC 6238)
 argon2 = "0.5"                                        # password hashing (Argon2id)
+rand_core = { version = "0.6", features = ["getrandom"] }   # random numbers from the operating system
 
 # Password hashing is slow without optimisation; keep tests quick.
 [profile.dev.package."*"]

@@ -22,12 +22,12 @@ use crate::models::{Account, Cents, Transaction, TransferReceipt};
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/accounts", post(open_account).get(list_accounts))
-        .route("/accounts/:id", get(get_account))
-        .route("/accounts/:id/deposit", post(deposit))
-        .route("/accounts/:id/withdraw", post(withdraw))
-        .route("/accounts/:id/transactions", get(history))
+        .route("/accounts/{id}", get(get_account))
+        .route("/accounts/{id}/deposit", post(deposit))
+        .route("/accounts/{id}/withdraw", post(withdraw))
+        .route("/accounts/{id}/transactions", get(history))
         .route("/rates", get(list_rates))
-        .route("/rates/:code", put(set_rate))
+        .route("/rates/{code}", put(set_rate))
         .route("/transfers", post(transfer))
 }
 

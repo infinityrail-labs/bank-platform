@@ -11,8 +11,8 @@
 
 use std::sync::Arc;
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use axum::http::HeaderMap;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
@@ -438,11 +438,11 @@ impl Platform {
         before: Option<i64>,
     ) -> Result<Vec<Account>, BankError> {
         let cols = ACCOUNT_COLS.split(", ").map(|c| format!("a.{c}")).collect::<Vec<_>>().join(", ");
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {cols} FROM accounts a JOIN users u ON u.id = a.user_id
              WHERE u.tenant_id = $1 AND u.mode = $2 AND ($3::bigint IS NULL OR a.created_at < $3)
              ORDER BY a.created_at DESC, a.id LIMIT $4"
-        ))
+        )))
         .bind(ctx.tenant_id)
         .bind(ctx.mode.as_str())
         .bind(before)
@@ -489,11 +489,11 @@ impl Platform {
     /// An account, but only one that belongs to THIS tenant in THIS mode.
     /// Anyone else's account looks exactly like a missing one.
     pub async fn account_in_scope(&self, ctx: &TenantContext, id: Uuid) -> Result<Account, BankError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {} FROM accounts a JOIN users u ON u.id = a.user_id
              WHERE a.id = $1 AND u.tenant_id = $2 AND u.mode = $3",
             ACCOUNT_COLS.split(", ").map(|c| format!("a.{c}")).collect::<Vec<_>>().join(", ")
-        ))
+        )))
         .bind(id)
         .bind(ctx.tenant_id)
         .bind(ctx.mode.as_str())

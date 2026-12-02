@@ -1,7 +1,6 @@
 //! Who is calling: customer login, operator token, and shortcuts for optional services.
 
 use axum::{
-    async_trait,
     extract::FromRequestParts,
     http::{header, request::Parts, HeaderMap},
 };
@@ -30,7 +29,6 @@ pub struct AuthUser {
     pub(crate) token: String,
 }
 
-#[async_trait]
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = BankError;
 

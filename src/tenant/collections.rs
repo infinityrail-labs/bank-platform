@@ -72,8 +72,10 @@ fn from_row(r: &sqlx::postgres::PgRow) -> Result<Collection, sqlx::Error> {
 }
 
 async fn collection_in(conn: &mut PgConnection, id: Uuid) -> Result<Collection, BankError> {
-    let row =
-        sqlx::query(&format!("SELECT {COLS} FROM collections WHERE id = $1")).bind(id).fetch_one(&mut *conn).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM collections WHERE id = $1")))
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
     Ok(from_row(&row)?)
 }
 
@@ -101,9 +103,9 @@ impl Platform {
             .bind(format!("collection|{}|{}|{idempotency_key}", ctx.tenant_id, ctx.mode.as_str()))
             .execute(&mut *tx)
             .await?;
-        let earlier = sqlx::query(&format!(
+        let earlier = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLS} FROM collections WHERE tenant_id = $1 AND mode = $2 AND idempotency_key = $3"
-        ))
+        )))
         .bind(ctx.tenant_id)
         .bind(ctx.mode.as_str())
         .bind(idempotency_key)
@@ -176,21 +178,22 @@ impl Platform {
     }
 
     pub async fn get_collection(&self, ctx: &TenantContext, id: Uuid) -> Result<Collection, BankError> {
-        let row =
-            sqlx::query(&format!("SELECT {COLS} FROM collections WHERE id = $1 AND tenant_id = $2 AND mode = $3"))
-                .bind(id)
-                .bind(ctx.tenant_id)
-                .bind(ctx.mode.as_str())
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or(BankError::ItemNotFound)?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {COLS} FROM collections WHERE id = $1 AND tenant_id = $2 AND mode = $3"
+        )))
+        .bind(id)
+        .bind(ctx.tenant_id)
+        .bind(ctx.mode.as_str())
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(BankError::ItemNotFound)?;
         Ok(from_row(&row)?)
     }
 
     pub async fn list_collections(&self, ctx: &TenantContext, limit: i64) -> Result<Vec<Collection>, BankError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLS} FROM collections WHERE tenant_id = $1 AND mode = $2 ORDER BY created_at DESC, id LIMIT $3"
-        ))
+        )))
         .bind(ctx.tenant_id)
         .bind(ctx.mode.as_str())
         .bind(limit.clamp(1, 200))

@@ -17,7 +17,7 @@
 //!     starts with 888    the bank could not be reached, nothing was sent
 //!     anything else      succeeds immediately
 
-use axum::async_trait;
+use async_trait::async_trait;
 use axum::http::HeaderMap;
 use uuid::Uuid;
 

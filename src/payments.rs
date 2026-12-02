@@ -147,11 +147,12 @@ impl Payments {
     }
 
     pub async fn get(&self, id: Uuid, now: u64) -> Result<PaymentSession, BankError> {
-        let row = sqlx::query(&format!("SELECT {SESSION_COLS} FROM payment_sessions WHERE id = $1"))
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(BankError::SessionNotFound)?;
+        let row =
+            sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {SESSION_COLS} FROM payment_sessions WHERE id = $1")))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+                .ok_or(BankError::SessionNotFound)?;
         Ok(session_from_row(&row)?.shown_as_of(now))
     }
 
@@ -164,11 +165,13 @@ impl Payments {
         let mut tx = self.pool.begin().await?;
 
         // Lock the session so two confirmations cannot run at once.
-        let row = sqlx::query(&format!("SELECT {SESSION_COLS} FROM payment_sessions WHERE id = $1 FOR UPDATE"))
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(BankError::SessionNotFound)?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {SESSION_COLS} FROM payment_sessions WHERE id = $1 FOR UPDATE"
+        )))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(BankError::SessionNotFound)?;
         let session = session_from_row(&row)?;
 
         // Same confirmation delivered again: answer the same, change nothing.

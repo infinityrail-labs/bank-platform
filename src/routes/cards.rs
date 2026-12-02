@@ -19,7 +19,7 @@ use crate::errors::BankError;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/card/orders", post(create_card_order))
-        .route("/card/orders/:id", get(get_card_order))
+        .route("/card/orders/{id}", get(get_card_order))
         .route("/card/webhook", post(card_webhook))
 }
 

@@ -34,9 +34,9 @@ pub async fn spawn_fake_provider(order_status: StatusCode, refund_status: Status
                 (order_status, Json(json!({ "id": id })))
             }),
         )
-        .route("/v1/disputes/:dispute_id/contest", post(|| async { Json(json!({})) }))
+        .route("/v1/disputes/{dispute_id}/contest", post(|| async { Json(json!({})) }))
         .route(
-            "/v1/payments/:payment_id/refund",
+            "/v1/payments/{payment_id}/refund",
             post(move |Path(payment_id): Path<String>, Json(request): Json<serde_json::Value>| async move {
                 (refund_status, Json(json!({ "id": format!("rfnd_{}_{}", payment_id, request["amount"]) })))
             }),

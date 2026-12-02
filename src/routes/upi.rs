@@ -24,8 +24,8 @@ use crate::upi;
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/upi/sessions", post(create_session))
-        .route("/upi/sessions/:id", get(get_session))
-        .route("/upi/sessions/:id/qr", get(session_qr))
+        .route("/upi/sessions/{id}", get(get_session))
+        .route("/upi/sessions/{id}/qr", get(session_qr))
         .route("/upi/confirmations", post(confirm_payment))
 }
 

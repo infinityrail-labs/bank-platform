@@ -102,21 +102,24 @@ impl Bank {
     /// An account, but only if it belongs to `user_id`.
     /// Someone else's account looks exactly like a missing one.
     pub async fn get_account_for(&self, user_id: Uuid, id: Uuid) -> Result<Account, BankError> {
-        let row = sqlx::query(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id = $1 AND user_id = $2"))
-            .bind(id)
-            .bind(user_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or(BankError::AccountNotFound)?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {ACCOUNT_COLS} FROM accounts WHERE id = $1 AND user_id = $2"
+        )))
+        .bind(id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(BankError::AccountNotFound)?;
         Ok(account_from_row(&row)?)
     }
 
     pub async fn list_accounts(&self, user_id: Uuid) -> Result<Vec<Account>, BankError> {
-        let rows =
-            sqlx::query(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE user_id = $1 ORDER BY created_at, id"))
-                .bind(user_id)
-                .fetch_all(&self.pool)
-                .await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {ACCOUNT_COLS} FROM accounts WHERE user_id = $1 ORDER BY created_at, id"
+        )))
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?;
         rows.iter().map(|r| account_from_row(r).map_err(BankError::from)).collect()
     }
 
@@ -160,7 +163,7 @@ impl Bank {
                 .execute(&mut *tx)
                 .await?;
         }
-        let row = sqlx::query(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id = $1"))
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id = $1")))
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -178,9 +181,9 @@ impl Bank {
         if per_txn.is_some_and(|v| v <= 0) || daily.is_some_and(|v| v <= 0) {
             return Err(BankError::InvalidAmount);
         }
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE accounts SET per_txn_limit_minor = $1, daily_limit_minor = $2 WHERE id = $3 RETURNING {ACCOUNT_COLS}"
-        ))
+        )))
         .bind(per_txn)
         .bind(daily)
         .bind(id)
@@ -204,7 +207,7 @@ impl Bank {
             return Err(BankError::AccountNotEmpty);
         }
         sqlx::query("UPDATE accounts SET status = 'closed' WHERE id = $1").bind(id).execute(&mut *tx).await?;
-        let row = sqlx::query(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id = $1"))
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id = $1")))
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -381,11 +384,11 @@ impl Bank {
     ) -> Result<HistoryPage, BankError> {
         self.get_account_for(user_id, id).await?;
         let limit = limit.clamp(1, 200);
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {BLOCK_COLS} FROM blocks
              WHERE account_id = $1 AND tx_id IS NOT NULL AND ($2::bigint IS NULL OR idx < $2)
              ORDER BY idx DESC LIMIT $3"
-        ))
+        )))
         .bind(id)
         .bind(before)
         .bind(limit + 1)
@@ -442,11 +445,13 @@ impl Bank {
 
     /// Blocks after index `after` (use -1 for the start), oldest first, at most `limit`.
     pub async fn blocks_page(&self, after: i64, limit: i64) -> Result<Vec<Block>, BankError> {
-        let rows = sqlx::query(&format!("SELECT {BLOCK_COLS} FROM blocks WHERE idx > $1 ORDER BY idx LIMIT $2"))
-            .bind(after)
-            .bind(limit.clamp(1, 5_000))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {BLOCK_COLS} FROM blocks WHERE idx > $1 ORDER BY idx LIMIT $2"
+        )))
+        .bind(after)
+        .bind(limit.clamp(1, 5_000))
+        .fetch_all(&self.pool)
+        .await?;
         rows.iter().map(|r| block_from_row(r).map_err(BankError::from)).collect()
     }
 
@@ -579,10 +584,12 @@ pub async fn debit_in(
 
 /// Lock these accounts and read them. Always in id order, so no deadlocks.
 pub(crate) async fn lock_accounts(conn: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Account>, BankError> {
-    let rows = sqlx::query(&format!("SELECT {ACCOUNT_COLS} FROM accounts WHERE id = ANY($1) ORDER BY id FOR UPDATE"))
-        .bind(ids)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {ACCOUNT_COLS} FROM accounts WHERE id = ANY($1) ORDER BY id FOR UPDATE"
+    )))
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
     rows.iter().map(|r| account_from_row(r).map_err(BankError::from)).collect()
 }
 

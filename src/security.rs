@@ -9,8 +9,8 @@
 //! A 6-digit PIN is weak on its own; the lockout is what protects it. TOTP secrets are stored as text in the
 //! database (not encrypted at the column level): protect the database and its backups accordingly.
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use hmac::{Hmac, KeyInit, Mac};
+use rand_core::{OsRng, RngCore};
 use serde::Serialize;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};

@@ -9,7 +9,7 @@
 //! The "ask" step always answers the same way, whether or not the email exists, so nobody can use it to find out
 //! who has an account. Asking again within a minute is quietly ignored (no email flood).
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
+use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 use uuid::Uuid;

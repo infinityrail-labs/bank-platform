@@ -106,9 +106,9 @@ pub async fn collect_in(conn: &mut PgConnection, id: Uuid) -> Result<Cents, Bank
 
 impl Bank {
     pub async fn receivables(&self, only_open: bool) -> Result<Vec<Receivable>, BankError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {COLS} FROM receivables WHERE ($1 = false OR status = 'open') ORDER BY created_at, id"
-        ))
+        )))
         .bind(only_open)
         .fetch_all(self.pool())
         .await?;
@@ -119,8 +119,10 @@ impl Bank {
     pub async fn collect_receivable(&self, id: Uuid) -> Result<Receivable, BankError> {
         let mut tx = self.pool().begin().await?;
         collect_in(&mut tx, id).await?;
-        let row =
-            sqlx::query(&format!("SELECT {COLS} FROM receivables WHERE id = $1")).bind(id).fetch_one(&mut *tx).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM receivables WHERE id = $1")))
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(from_row(&row)?)
     }
@@ -146,8 +148,10 @@ impl Bank {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        let row =
-            sqlx::query(&format!("SELECT {COLS} FROM receivables WHERE id = $1")).bind(id).fetch_one(&mut *tx).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {COLS} FROM receivables WHERE id = $1")))
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(from_row(&row)?)
     }

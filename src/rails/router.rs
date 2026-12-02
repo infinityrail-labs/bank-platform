@@ -107,7 +107,7 @@ impl Router {
 mod tests {
     use super::*;
     use crate::rails::{CollectionRequest, PayoutRequest, RailAck, RailError, RailEvent};
-    use axum::async_trait;
+    use async_trait::async_trait;
     use axum::http::HeaderMap;
 
     struct Named(&'static str);
